@@ -74,6 +74,11 @@ def _launch(context):
     tcp_storage_path = LaunchConfiguration('tcp_storage_path')
     gamepad_storage_path = LaunchConfiguration('gamepad_storage_path')
     board_config = _board_config_path(LaunchConfiguration('board_config').perform(context))
+    recordings_dir = LaunchConfiguration('recordings_dir').perform(context)
+    if not recordings_dir:
+        recordings_dir = str(
+            Path(get_package_share_directory('arm_start')).resolve().parents[3] / 'Recordings')
+    recordings_dir = os.path.abspath(os.path.expanduser(recordings_dir))
     model = LaunchConfiguration('model')
     controller_ns = '/arm_gazebo' if gazebo else PythonExpression([
         "'/nanobee_bridge' if '", use_hardware, "' == 'true' else '/arm_sim'"])
@@ -244,6 +249,7 @@ def _launch(context):
                 'tcp_storage_path': tcp_storage_path,
                 'gamepad_storage_path': gamepad_storage_path,
                 'board_config_path': board_config,
+                'recordings_dir': recordings_dir,
                 'robot_description': robot_description,
                 'max_velocity_scaling': ParameterValue(plan_scaling, value_type=float),
                 'max_acceleration_scaling': ParameterValue(plan_scaling, value_type=float),
@@ -297,6 +303,8 @@ def generate_launch_description():
                                           'the board, also the source of the URDF joint limits; '
                                           'empty = <workspace>/NanoBee/NanoBeeDriver/'
                                           'config.yaml'),
+        DeclareLaunchArgument('recordings_dir', default_value='',
+                              description='Episode storage; empty = workspace Recordings folder'),
         DeclareLaunchArgument('camera', default_value='true', choices=['true', 'false'],
                               description='Start the cameras; false disables both the USB camera '
                                           '(camera/image_raw[/compressed]) and camera2'),

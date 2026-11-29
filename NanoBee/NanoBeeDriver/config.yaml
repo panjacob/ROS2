@@ -27,13 +27,13 @@ joints:
   #   homing_dir      direction of the first approach to the switch (-1 / 1)
   #   home_offset_deg angle assigned to the home reference (switch / switch middle)
   #   homing_speed    optional, steps/s seek speed for this joint (slow touch = / 5), 0 = homing.speed
-  #   homing_max_travel optional, steps to search before giving up, 0 = homing.max_travel
+  #   homing_max_travel optional, degrees to search before giving up, 0 = homing.max_travel
   #   min_deg/max_deg soft limits (URDF limits + 5 deg)
   joint1:                # base yaw
     steps_per_deg: 284.4448
-    max_speed: 12800
-    max_accel: 106666
-    dir_invert: true
+    max_speed: 6400
+    max_accel: 5000
+    dir_invert: false
     idle_disable: true
     homing: none
     homing_dir: -1
@@ -42,15 +42,15 @@ joints:
     max_deg: 180
   joint2:                # shoulder
     steps_per_deg: 120
-    max_speed: 3000
+    max_speed: 1000
     max_accel: 533
     dir_invert: false
-    idle_disable: false
+    idle_disable: true
     homing: edge            # Y endstop on one side: start at the top (0 deg), creep toward +90 deg
     homing_dir: 1
     home_offset_deg: 85     # angle of the switch; adjust so the reported angle matches the real one
     homing_speed: 400       # 3 deg/s seek, slow touch 0.75 deg/s (min_speed)
-    homing_max_travel: 12667 # 95 deg from the top without the switch = error
+    homing_max_travel: 95    # degrees from the top without the switch = error
     min_deg: -90
     max_deg: 85
   joint3:                # elbow
@@ -63,7 +63,7 @@ joints:
     homing_dir: 1
     home_offset_deg: 90     # angle of the switch; adjust so the reported angle matches the real one
     homing_speed: 300       # 3 deg/s seek, slow touch 0.75 deg/s (min_speed)
-    homing_max_travel: 12667 # 95 deg from the top without the switch = error
+    homing_max_travel: 9500    # degrees from the top without the switch = error
     min_deg: -90
     max_deg: 90
   joint4:                # wrist pitch
@@ -93,6 +93,6 @@ homing:
   speed: 1600           # 90 deg/s seek; slow touch runs at speed / 5
   accel: 20000
   backoff: 89           # 5 deg off the switch before the slow touch
-  max_travel: 7111      # 400 deg without finding the switch = error
+  max_travel: 400       # degrees without finding the switch = error
 endstops:
   active_low: false     # joint1 switch is wired normally-closed (pin reads high when pressed)

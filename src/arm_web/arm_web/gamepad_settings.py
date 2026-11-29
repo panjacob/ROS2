@@ -13,31 +13,35 @@ import yaml
 
 CONTROLS = ('none', 'left_x', 'left_y', 'right_x', 'right_y', 'lb_rb', 'lt_rt')
 DEFAULT = {
-    'deadzone': 0.1,
     'joints': [
-        {'control': 'left_x', 'invert': False},
-        {'control': 'left_y', 'invert': True},
-        {'control': 'right_y', 'invert': True},
-        {'control': 'right_x', 'invert': False},
-        {'control': 'lb_rb', 'invert': False},
+        {'control': 'left_x', 'invert': False, 'deadzone': 0.1},
+        {'control': 'left_y', 'invert': True, 'deadzone': 0.1},
+        {'control': 'right_y', 'invert': True, 'deadzone': 0.1},
+        {'control': 'right_x', 'invert': False, 'deadzone': 0.1},
+        {'control': 'lb_rb', 'invert': False, 'deadzone': 0.1},
     ],
 }
 
 
 def validate(value):
-    if not isinstance(value, dict) or set(value) != {'deadzone', 'joints'}:
-        raise ValueError('Gamepad settings require deadzone and joints.')
-    deadzone, joints = value['deadzone'], value['joints']
-    if (isinstance(deadzone, bool) or not isinstance(deadzone, (int, float))
-            or not math.isfinite(deadzone) or not 0 <= deadzone <= 0.95):
-        raise ValueError('Dead zone must be between 0 and 0.95.')
+    if not isinstance(value, dict) or set(value) not in ({'joints'}, {'deadzone', 'joints'}):
+        raise ValueError('Gamepad settings require joints.')
+    legacy = 'deadzone' in value
+    joints = value['joints']
     if not isinstance(joints, list) or len(joints) != 5:
         raise ValueError('Gamepad mapping requires five joints.')
+    normalized = []
     for joint in joints:
-        if (not isinstance(joint, dict) or set(joint) != {'control', 'invert'}
+        keys = {'control', 'invert'} if legacy else {'control', 'invert', 'deadzone'}
+        if (not isinstance(joint, dict) or set(joint) != keys
                 or joint['control'] not in CONTROLS or not isinstance(joint['invert'], bool)):
             raise ValueError('Each joint needs a valid control and invert setting.')
-    return {'deadzone': float(deadzone), 'joints': [dict(joint) for joint in joints]}
+        deadzone = value['deadzone'] if legacy else joint['deadzone']
+        if (isinstance(deadzone, bool) or not isinstance(deadzone, (int, float))
+                or not math.isfinite(deadzone) or not 0 <= deadzone <= 0.95):
+            raise ValueError('Dead zone must be between 0 and 0.95.')
+        normalized.append({**joint, 'deadzone': float(deadzone)})
+    return {'joints': normalized}
 
 
 def revision(value):

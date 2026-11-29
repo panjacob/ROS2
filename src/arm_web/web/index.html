@@ -43,12 +43,11 @@
     background-attachment: fixed;
   }
   main { width: 100%; margin: 0 auto; padding: 1.2em 1.25em 3em; }
-  .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.1em; align-items: start; }
-  .split > .right-card { grid-column: 2; }
+  .dashboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.1em; align-items: start; }
+  .dashboard-column { min-width: 0; }
   .target-actions { display: flex; justify-content: space-between; gap: 1em; flex-wrap: wrap; }
   @media (max-width: 1150px) {
-    .split { grid-template-columns: minmax(0, 1fr); }
-    .split > .right-card { grid-column: auto; }
+    .dashboard { grid-template-columns: minmax(0, 1fr); }
   }
 
   /* ---------- top bar ---------- */
@@ -172,10 +171,16 @@
   .scale { display: flex; justify-content: space-between; width: 220px; font-size: .7em; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
   /* ---------- cameras ---------- */
-  .cameras { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1.1em; }
-  .cameras > div { min-width: 0; }
-  img.camera { display: block; width: 100%; max-width: 640px; border-radius: 16px; background: #000; border: 1px solid var(--hairline); }
+  .cameras { display: flex; flex-wrap: wrap; gap: 1.1em; --preview-height: 200px; }
+  .cameras > div { min-width: 0; max-width: 100%; width: max-content; }
+  .cameras .hint { max-width: 320px; overflow-wrap: anywhere; }
+  img.camera { display: block; height: var(--preview-height); width: auto; border-radius: 16px; background: #000; border: 1px solid var(--hairline); }
   img.camera[hidden] { display: none; }
+  .camera-header { display: flex; flex-wrap: wrap; align-items: center; gap: .8em 1.2em; margin-bottom: .8em; }
+  .camera-header h2 { margin: 0; }
+  .recording-controls { display: flex; flex: 1 1 300px; flex-wrap: wrap; align-items: end; gap: .8em; }
+  .recording-controls label { display: flex; flex: 1 1 200px; flex-direction: column; gap: .3em; }
+  #recordingStatus { overflow-wrap: anywhere; }
 
   /* ---------- TCP / board config ---------- */
   .tcp-values { display: flex; gap: .4em 1.4em; flex-wrap: wrap; margin: .35em 0; color: var(--text-2); }
@@ -234,7 +239,8 @@
 <main>
 <p id="msg" role="status" aria-live="polite"></p>
 
-<div class="split">
+<div class="dashboard">
+<div class="dashboard-column">
 <section class="card" aria-labelledby="jointsTitle">
   <h2 id="jointsTitle">Joint targets</h2>
   <div class="row" style="margin-bottom:.5em">
@@ -266,7 +272,19 @@
   <p class="hint" id="executionHint">Planning checks joint limits and collisions. Review the RViz animation before executing.</p>
 </section>
 
-<section class="card right-card">
+<section class="card" id="boardConfigCard" hidden>
+  <h2>Board settings</h2>
+  <p id="boardConfigStatus" class="muted" role="status" aria-live="polite"></p>
+  <p class="hint">Settings are saved to the board and <code id="boardConfigPath">config.yaml</code>. Wi-Fi changes take effect after a board reboot. Changed joint limits (<code>min_deg</code>/<code>max_deg</code>) reach the planner and this page after relaunching <code>arm.launch.py</code>.</p>
+  <textarea id="boardConfigText" spellcheck="false" rows="24" aria-label="config.yaml contents"
+            oninput="boardConfigEdited()"></textarea>
+  <div class="row" style="margin-top:.8em">
+    <button id="boardConfigSend" onclick="sendBoardConfig()">Send to board</button>
+    <button id="boardConfigReload" onclick="loadBoardConfig(true)">Reload from file</button>
+  </div>
+</section>
+
+<section class="card">
   <h2>TCP position</h2>
   <div class="row">
     <label>Active TCP <select id="tcpSelect" onchange="selectTcp(this.value)"></select></label>
@@ -322,42 +340,38 @@
 </section>
 </div>
 
+<div class="dashboard-column">
 <section class="card">
-  <h2>Cameras</h2>
-  <div class="cameras">
+  <div class="camera-header">
+    <h2>Cameras</h2>
+    <div class="recording-controls">
+      <label><input id="recordingTask" type="text" maxlength="2048" aria-label="Task description"
+        placeholder="Describe the demonstrated task" oninput="renderRecording()"></label>
+      <button id="recordingToggle" onclick="toggleRecording()" disabled>Record</button>
+    </div>
+  </div>
+  <div id="cameraViews" class="cameras">
     <div>
       <h3>USB camera</h3>
       <p class="hint">Status: <span id="camStatus" class="muted">–</span></p>
-      <img id="cam" class="camera" alt="Live USB camera stream" hidden onerror="cameraStreamFailed('cam')">
+      <img id="cam" class="camera" alt="Live USB camera stream" hidden onload="sizeCameraPreviews()" onerror="cameraStreamFailed('cam')">
     </div>
     <div>
       <h3>Phone camera</h3>
       <p class="hint">Status: <span id="cam2Status" class="muted">–</span></p>
-      <img id="cam2" class="camera" alt="Live phone camera stream" hidden onerror="cameraStreamFailed('cam2')">
+      <img id="cam2" class="camera" alt="Live phone camera stream" hidden onload="sizeCameraPreviews()" onerror="cameraStreamFailed('cam2')">
     </div>
   </div>
+  <p id="recordingStatus" class="hint" role="status">Waiting for recording status.</p>
 </section>
 
-<div class="split">
-<section class="card" id="boardConfigCard" hidden>
-  <h2>Board settings</h2>
-  <textarea id="boardConfigText" spellcheck="false" rows="24" aria-label="config.yaml contents"
-            oninput="boardConfigEdited()"></textarea>
-  <div class="row" style="margin-top:.8em">
-    <button id="boardConfigSend" onclick="sendBoardConfig()">Send to board</button>
-    <button id="boardConfigReload" onclick="loadBoardConfig(true)">Reload from file</button>
-    <span id="boardConfigStatus" class="muted" role="status" aria-live="polite"></span>
-  </div>
-</section>
-
-<section class="card right-card">
+<section class="card">
   <h2>Gamepad</h2>
   <p id="padinfo" class="hint warn" role="status" hidden></p>
   <div id="padSettings">
     <fieldset id="padFields" style="border:0; padding:0; margin:0">
-    <label>Stick dead zone <input id="padDeadzone" type="number" min="0" max="0.95" step="0.01" value="0.1" oninput="padSettingsEdited()"> (0–0.95)</label>
     <div class="table-scroll"><table>
-      <thead><tr><th>Joint</th><th>Control</th><th>Reverse direction</th></tr></thead>
+      <thead><tr><th>Joint</th><th>Control</th><th>Dead zone (0–0.95)</th><th>Reverse direction</th></tr></thead>
       <tbody id="padMappings"></tbody>
     </table></div>
     </fieldset>
@@ -366,6 +380,7 @@
     <p id="padSettingsStatus" class="hint" role="status"></p>
   </div>
 </section>
+</div>
 </div>
 </main>
 
@@ -377,6 +392,67 @@ const CAMERAS = {
          missing: 'no frames — is Telescope streaming? See [camera2_bridge] lines in the launch output'},
 };
 const cameraStreaming = {};
+
+function sizeCameraPreviews() {
+  const width = $('cameraViews').clientWidth;
+  if (!width) return;
+  const ratios = ['cam', 'cam2'].map(id => {
+    const img = $(id);
+    return img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 4 / 3;
+  });
+  const height = Math.min(300, (Math.max(2, width) - 2) / Math.max(...ratios) + 2);
+  $('cameraViews').style.setProperty('--preview-height', height + 'px');
+}
+if (typeof ResizeObserver !== 'undefined')
+  new ResizeObserver(sizeCameraPreviews).observe($('cameraViews'));
+window.addEventListener('resize', sizeCameraPreviews);
+
+let recording = null;
+let recordingPending = false;
+let recordingPollAfter = 0;
+let recordingNotice = '';
+
+function renderRecording() {
+  const active = ['starting', 'recording', 'stopping'].includes(recording?.state);
+  if (active && recording.task) $('recordingTask').value = recording.task;
+  $('recordingToggle').textContent = active ? 'Stop recording' : 'Record';
+  $('recordingToggle').disabled = !connected || recordingPending
+    || ['starting', 'stopping'].includes(recording?.state)
+    || (!active && (!recording?.ready || !$('recordingTask').value.trim()));
+  $('recordingTask').disabled = active || recordingPending;
+  const status = $('recordingStatus');
+  if (!connected) {
+    status.textContent = 'Connection lost; backend recording status unknown. Reconnect to stop or inspect it.';
+    status.className = 'hint warn';
+    return;
+  }
+  const detail = recording?.path ? ` ${recording.path}` : '';
+  status.textContent = recordingNotice || (active
+    ? `${recording.state}: ${(recording.elapsed_s || 0).toFixed(1)} s; ${(recording.cameras || []).join(', ')}.${detail}`
+    : recording?.state === 'error' ? `Incomplete episode: ${recording.error}.${detail}`
+    : recording?.state === 'completed' ? `Saved episode.${detail}`
+    : recording?.ready ? 'Ready. At least one camera and joint positions are live.'
+    : '');
+  status.className = 'hint ' + (recordingNotice || recording?.state === 'error' ? 'bad' : active ? 'warn' : 'muted');
+}
+
+async function toggleRecording() {
+  if ($('recordingToggle').disabled || recordingPending) return;
+  const stopping = recording?.state === 'recording';
+  recordingPending = true;
+  recordingNotice = '';
+  renderRecording();
+  try {
+    const response = await post('/api/recording/' + (stopping ? 'stop' : 'start'),
+      stopping ? {} : {task: $('recordingTask').value}, true);
+    recordingPollAfter = pollSequence;
+    if (response?.recording) recording = response.recording;
+    if (!response?.ok) recordingNotice = response?.message || 'Recording request failed; reconnect to inspect backend status.';
+  } finally {
+    recordingPending = false;
+    renderRecording();
+  }
+}
 
 function cameraStreamFailed(id) {
   cameraStreaming[id] = false;
@@ -1124,6 +1200,7 @@ async function loadBoardConfig(ask = false) {
     if (!j.ok) { boardConfigStatus(j.message, 'bad'); return; }
     boardConfigText = j.yaml;
     $('boardConfigText').value = j.yaml;
+    if (typeof j.path === 'string') $('boardConfigPath').textContent = j.path;
     boardConfigStatus('Loaded from file');
   } catch (e) {
     boardConfigStatus('Request failed: ' + e, 'bad');
@@ -1135,16 +1212,23 @@ async function loadBoardConfig(ask = false) {
 
 async function sendBoardConfig() {
   if (boardConfigPending || boardConfigText === null) return;
-  if (!confirm('Save config.yaml and send it to the NanoBee board? New speed, limit and homing settings apply immediately.')) return;
+  if (!confirm('Save config.yaml and send it to the NanoBee board? Wi-Fi changes require a board reboot, and changed joint limits require relaunching arm.launch.py.')) return;
   stopJog();
   const yaml = $('boardConfigText').value;
   boardConfigPending = true;
   renderBoardConfig();
   boardConfigStatus('Sending…');
   try {
-    const j = await post('/api/board_config', {yaml});
-    if (j?.ok) boardConfigText = yaml;
-    boardConfigStatus(j ? j.message : 'Request failed', j?.ok ? 'ok' : 'bad');
+    const j = await post('/api/board_config', {yaml}, true);
+    if (j?.ok) {
+      boardConfigText = yaml;
+      boardConfigStatus('Saved', 'ok');
+      show('Saved', 'ok');
+    } else {
+      const message = j?.message || 'Request failed';
+      boardConfigStatus(message, 'bad');
+      show(message, 'bad');
+    }
   } finally {
     boardConfigPending = false;
     renderBoardConfig();
@@ -1174,6 +1258,12 @@ async function poll() {
     latestJointsReceived = Date.now();
     renderCamera('cam', s.camera);
     renderCamera('cam2', s.camera2);
+    if (!recordingPending && sequence > recordingPollAfter) {
+      recording = s.recording || null;
+      recordingNotice = '';
+    }
+    renderRecording();
+    sizeCameraPreviews();
     latestTcp = s.tcp;
     latestTcpError = s.tcp_error;
     latestTcpName = config.selected_tcp;
@@ -1246,6 +1336,7 @@ async function poll() {
     if (sequence < appliedPoll) return;
     appliedPoll = sequence;
     connected = false;
+    renderRecording();
     $('conn').textContent = 'disconnected'; $('conn').className = 'bad';
     $('age').textContent = 'not connected'; $('age').className = 'bad';
     renderMotors({});
@@ -1263,9 +1354,9 @@ const padControls = {none: 'None', left_x: 'Left stick horizontal', left_y: 'Lef
   right_x: 'Right stick horizontal', right_y: 'Right stick vertical',
   lb_rb: 'LB / RB', lt_rt: 'LT / RT'};
 function validPadSettings(value) {
-  return value && Number.isFinite(value.deadzone) && value.deadzone >= 0 && value.deadzone <= 0.95
-    && Array.isArray(value.joints) && value.joints.length === 5
-    && value.joints.every(j => j && Object.hasOwn(padControls, j.control) && typeof j.invert === 'boolean');
+  return value && Array.isArray(value.joints) && value.joints.length === 5
+    && value.joints.every(j => j && Object.hasOwn(padControls, j.control) && typeof j.invert === 'boolean'
+      && Number.isFinite(j.deadzone) && j.deadzone >= 0 && j.deadzone <= 0.95);
 }
 let padSettings = null;
 let padRevision = null;
@@ -1304,11 +1395,11 @@ function reloadPadSettings() {
   $('padReload').disabled = true;
 }
 function buildPadSettings() {
-  $('padDeadzone').value = padSettings.deadzone;
   $('padMappings').innerHTML = padSettings.joints.map((j, i) => `
     <tr><th>joint${i + 1}</th>
       <td><select id="padControl${i}" onchange="padSettingsEdited()" aria-label="joint${i + 1} control">${Object.entries(padControls).map(([key, label]) =>
         `<option value="${key}" ${j.control === key ? 'selected' : ''}>${label}</option>`).join('')}</select></td>
+      <td><input id="padDeadzone${i}" type="number" min="0" max="0.95" step="0.01" value="${j.deadzone}" oninput="padSettingsEdited()" aria-label="joint${i + 1} dead zone"></td>
       <td><input id="padInvert${i}" type="checkbox" ${j.invert ? 'checked' : ''} onchange="padSettingsEdited()" aria-label="Reverse joint${i + 1} direction"></td></tr>`).join('');
 }
 function padSettingsEdited() {
@@ -1321,12 +1412,12 @@ function padSettingsEdited() {
 }
 async function savePadSettings() {
   if (!padSettings || !padDirty || padSaving) return;
-  const value = {deadzone: $('padDeadzone').value.trim() === '' ? NaN : Number($('padDeadzone').value),
-    joints: padSettings.joints.map((_, i) => ({
+  const value = {joints: padSettings.joints.map((_, i) => ({
     control: $('padControl' + i).value, invert: $('padInvert' + i).checked,
+    deadzone: $('padDeadzone' + i).value.trim() === '' ? NaN : Number($('padDeadzone' + i).value),
   }))};
   if (!validPadSettings(value)) {
-    $('padSettingsStatus').textContent = 'Choose a control for each joint and a dead zone from 0 to 0.95.';
+    $('padSettingsStatus').textContent = 'Choose a control and a dead zone from 0 to 0.95 for each joint.';
     $('padSettingsStatus').className = 'hint bad';
     return;
   }
@@ -1358,7 +1449,6 @@ async function savePadSettings() {
   }
 }
 function mappedPadAxes(pad) {
-  const dz = padSettings.deadzone;
   return padSettings.joints.map(j => {
     const index = {left_x: 0, left_y: 1, right_x: 2, right_y: 3}[j.control];
     const buttonValue = i => Math.max(0, Math.min(1, pad.buttons[i]?.value ?? (pad.buttons[i]?.pressed ? 1 : 0)));
@@ -1366,12 +1456,21 @@ function mappedPadAxes(pad) {
       : j.control === 'lb_rb' ? buttonValue(5) - buttonValue(4)
       : j.control === 'lt_rt' ? buttonValue(7) - buttonValue(6) : 0;
     const clamped = Math.max(-1, Math.min(1, raw));
-    const shaped = Math.abs(clamped) <= dz ? 0 : Math.sign(clamped) * (Math.abs(clamped) - dz) / (1 - dz);
+    const shaped = Math.abs(clamped) <= j.deadzone ? 0
+      : Math.sign(clamped) * (Math.abs(clamped) - j.deadzone) / (1 - j.deadzone);
     return shaped * (j.invert ? -1 : 1);
   });
 }
 let padActive = false;
 let padPending = false;
+function padButtonsNeutral(pad) {
+  return pad.buttons.every((button, i) => {
+    const controls = i === 4 || i === 5 ? 'lb_rb' : i === 6 || i === 7 ? 'lt_rt' : null;
+    const zones = padSettings.joints.filter(j => j.control === controls).map(j => j.deadzone);
+    const threshold = zones.length ? Math.min(...zones) : 0.1;
+    return !button.pressed && !(button.value > threshold);
+  });
+}
 function padLoop() {
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected !== false) : [];
   // Prefer a real pad with the standard (Xbox-style) layout over virtual devices like vJoy.
@@ -1385,7 +1484,7 @@ function padLoop() {
     : !document.hasFocus() ? 'page not focused' : 'active';
   if (reason !== 'active') padNeedsNeutral = true;
   if (reason === 'active' && padNeedsNeutral && mappedPadAxes(pad).every(v => v === 0)
-      && pad.buttons.every(b => !b.pressed && !(b.value > padSettings.deadzone))) padNeedsNeutral = false;
+      && padButtonsNeutral(pad)) padNeedsNeutral = false;
   const ready = reason === 'active' && !padNeedsNeutral;
   const status = reason === 'active' && !ready ? 'release controls' : reason;
   $('padStatus').textContent = pad ? 'connected' : 'not connected';

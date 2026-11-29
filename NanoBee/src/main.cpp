@@ -125,7 +125,10 @@ static void jogHoming(int dir, float speed) {
 static float homeSpeed(int j) { return cfg.jointHomingSpeed[j] > 0 ? cfg.jointHomingSpeed[j] : cfg.homingSpeed; }
 
 static int32_t homeMaxTravel(int j) {
-    return cfg.jointHomingMaxTravel[j] > 0 ? cfg.jointHomingMaxTravel[j] : cfg.homingMaxTravel;
+    float deg = cfg.jointHomingMaxTravelDeg[j] > 0
+        ? cfg.jointHomingMaxTravelDeg[j]
+        : cfg.homingMaxTravelDeg;
+    return degToSteps(j, deg);
 }
 
 static void startTouch(int dir) {

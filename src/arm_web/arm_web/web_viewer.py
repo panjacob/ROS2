@@ -6,6 +6,8 @@ GET  /camera.mjpg   live MJPEG stream of camera/image_raw/compressed
 GET  /camera.jpg    latest camera frame
 GET  /camera2.mjpg  live MJPEG stream of camera2/image_raw/compressed (phone)
 GET  /camera2.jpg   latest phone camera frame
+POST /api/recording/start {"task": "..."}       start a timestamped observation episode
+POST /api/recording/stop {}                    finalize the episode (does not stop motion)
 POST /api/jog       {"joint1": deg_per_s, ...}   velocity jog (send repeatedly, ~10 Hz)
 POST /api/goto      {"positions": {"joint1": deg, ...}, "speed_percent": 1..100}
                                                   absolute move -> joint_command
@@ -57,6 +59,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import CompressedImage, JointState, Joy
 from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool, Trigger
+from trajectory_msgs.msg import JointTrajectory
 from tf2_ros import Buffer, TransformBroadcaster, TransformException, TransformListener
 
 from arm_web.tcp_registry import (
@@ -66,6 +69,7 @@ from arm_web.tcp_planning import (PointKinematics, POSITION_TOLERANCE_M,
 from arm_web.joint_planning import (check_plan_start, joint_limits_from_urdf,
                                     validate_joint_goal)
 from arm_web.gamepad_settings import GamepadSettings
+from arm_web.recording import EpisodeRecorder, joint_data, trajectory_data
 
 STATUS_TOPICS = {
     'machine_state': String,
@@ -270,17 +274,34 @@ class WebViewer(Node):
         self._tf_broadcaster = TransformBroadcaster(self)
         self.create_timer(0.1, self._update_tcp)
 
-        self.create_subscription(JointState, 'joint_states', self.store.update_joints, 10)
         self.camera = CameraFrames()
         camera_topic = self.declare_parameter(
             'camera_topic', 'camera/image_raw/compressed').value
-        self.create_subscription(
-            CompressedImage, camera_topic, self.camera.update, qos_profile_sensor_data)
         self.camera2 = CameraFrames()
         camera2_topic = self.declare_parameter(
             'camera2_topic', 'camera2/image_raw/compressed').value
+        self.recorder = EpisodeRecorder(
+            self.declare_parameter('recordings_dir', os.path.abspath('Recordings')).value,
+            self.joint_limits, {'camera': camera_topic, 'camera2': camera2_topic,
+                                'joints': 'joint_states', 'actions': [
+                                    'jog', 'joint_command', 'joint_trajectory']},
+            self.get_logger().error)
+        self.create_subscription(JointState, 'joint_states', self._record_joints, 10)
         self.create_subscription(
-            CompressedImage, camera2_topic, self.camera2.update, qos_profile_sensor_data)
+            CompressedImage, camera_topic,
+            lambda msg: self._record_camera('camera', self.camera, msg), qos_profile_sensor_data)
+        self.create_subscription(
+            CompressedImage, camera2_topic,
+            lambda msg: self._record_camera('camera2', self.camera2, msg), qos_profile_sensor_data)
+        for topic in ('jog', 'joint_command'):
+            self.create_subscription(
+                JointState, topic,
+                lambda msg, topic=topic: self.recorder.action(
+                    'topic_command', {'topic': topic, **joint_data(msg)}), 10)
+        self.create_subscription(
+            JointTrajectory, 'joint_trajectory',
+            lambda msg: self.recorder.action(
+                'topic_trajectory', {'topic': 'joint_trajectory', **trajectory_data(msg)}), 10)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         if self.require_scene_ready:
             self.create_subscription(Bool, f'{bridge_ns}/scene_ready', self._scene_readiness, latched)
@@ -288,7 +309,7 @@ class WebViewer(Node):
             qos = latched if key in LATCHED_STATUS else 10
             self.create_subscription(
                 msg_type, f'{bridge_ns}/{key}',
-                lambda m, k=key: self.store.update_status(k, m.data), qos)
+                lambda m, k=key: self._record_status(k, m.data), qos)
         self.joint_settings = {}
         self.create_subscription(
             String, f'{bridge_ns}/joint_settings', self._on_joint_settings, latched)
@@ -316,6 +337,22 @@ class WebViewer(Node):
             for joint in self.joint_limits:
                 self._trigger_clients[f'set_zero_{joint}'] = self.create_client(
                     Trigger, f'{bridge_ns}/set_zero_{joint}')
+
+    def _record_joints(self, msg):
+        self.store.update_joints(msg)
+        self.recorder.update_joints(msg)
+
+    def destroy_node(self):
+        self.recorder.close()
+        return super().destroy_node()
+
+    def _record_camera(self, name, frames, msg):
+        frames.update(msg)
+        self.recorder.update_camera(name, msg)
+
+    def _record_status(self, key, value):
+        self.store.update_status(key, value)
+        self.recorder.action('controller_status', {'name': key, 'value': value})
 
     def _on_joint_settings(self, msg):
         try:
@@ -782,10 +819,16 @@ class WebViewer(Node):
                 return False, 'Execution stopped.'
         goal = ExecuteTrajectory.Goal()
         goal.trajectory = record['trajectory']
+        recorder = getattr(self, 'recorder', None)
+        if recorder is not None:
+            recorder.action('web_trajectory', {
+                'plan_id': record['id'], **trajectory_data(goal.trajectory.joint_trajectory)})
         try:
             accepted = self._wait_future(self._execute_client.send_goal_async(goal), 3.0)
             if accepted is None or not accepted.accepted:
                 return False, 'MoveIt rejected trajectory execution.'
+            if recorder is not None:
+                recorder.action('web_trajectory_accepted', {'plan_id': record['id']})
             with self._plan_state_lock:
                 self._execution_goal_handle = accepted
                 stopped = self._plan_status['state'] != 'executing'
@@ -996,6 +1039,7 @@ def make_handler(node, page_path):
                 snap['camera'] = node.camera.status()
                 snap['camera2'] = node.camera2.status()
                 snap['gamepad_settings'] = node.gamepad_settings.snapshot()
+                snap['recording'] = node.recorder.snapshot()
                 self._send(200, json.dumps(snap))
             elif path in ('/camera.jpg', '/camera2.jpg'):
                 frames = node.camera2 if path == '/camera2.jpg' else node.camera
@@ -1040,22 +1084,45 @@ def make_handler(node, page_path):
             if not (self.headers.get('Content-Type') or '').startswith('application/json'):
                 self._send(415, '{"ok": false, "message": "Content-Type must be application/json"}')
                 return
+            request_id = secrets.token_hex(8)
+            motion = self.path in (
+                '/api/jog', '/api/goto', '/api/execute', '/api/joy', '/api/home',
+                '/api/set_zero', '/api/stop', '/api/unlock', '/api/motors')
             try:
                 length = int(self.headers.get('Content-Length') or 0)
                 body = json.loads(self.rfile.read(length) or b'{}')
                 if not isinstance(body, dict):
                     raise ValueError('body must be a JSON object')
+                if motion:
+                    node.recorder.action('web_request', {
+                        'request_id': request_id, 'endpoint': self.path, 'body': body,
+                        'units': 'HTTP joint angles deg, jog deg/s; gamepad normalized axes'})
                 outcome = self._dispatch(body)
                 ok, message = outcome[:2]
                 extra = outcome[2] if len(outcome) > 2 else {}
             except (ValueError, TypeError, KeyError, OSError) as exc:
                 ok, message = False, f'bad request: {exc}'
                 extra = {}
+            if motion:
+                node.recorder.action('web_response', {
+                    'request_id': request_id, 'endpoint': self.path,
+                    'ok': ok, 'message': message,
+                    'semantics': 'Endpoint result; sent commands may still be refused by controller.'})
             self._send(200 if ok else 400,
                        json.dumps({'ok': ok, 'message': message, **extra}))
 
         def _dispatch(self, body):
             path = self.path
+            if path == '/api/recording/start':
+                status = node.recorder.start(body.get('task'), {
+                    **node.config(), 'robot_name': node.robot_name,
+                    'initial_status': node.store.snapshot()['status']})
+                return True, 'Recording started.', {'recording': status}
+            if path == '/api/recording/stop':
+                status = node.recorder.stop()
+                ok = status['state'] == 'completed'
+                return ok, (status['error'] or (
+                    'Recording saved.' if ok else 'No recording to stop.')), {'recording': status}
             if path == '/api/jog':
                 return node.jog(body)
             if path == '/api/goto':
@@ -1117,6 +1184,7 @@ def main(args=None):
         pass
     finally:
         server.shutdown()
+        server.server_close()
         node.destroy_node()
         rclpy.try_shutdown()
 

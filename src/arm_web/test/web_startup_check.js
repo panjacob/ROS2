@@ -8,19 +8,22 @@ const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
 const markup = html.slice(0, html.indexOf('<script>'));
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const headings = [...markup.matchAll(/<h2(?:\s[^>]*)?>([^<]+)<\/h2>/g)].map(match => match[1]);
-assert.deepEqual(headings, ['Joint targets', 'TCP position', 'Cameras', 'Board settings', 'Gamepad']);
+assert.deepEqual(headings, ['Joint targets', 'Board settings', 'TCP position', 'Cameras', 'Gamepad']);
+assert.match(markup, /id="boardConfigStatus"[\s\S]*?Wi-Fi changes take effect after a board reboot[\s\S]*?Changed joint limits[\s\S]*?id="boardConfigText"/);
 assert.match(markup, /label">Link<\/span>[\s\S]*?label">Board<\/span>[\s\S]*?label">Gamepad<\/span>/);
 assert.doesNotMatch(markup, /class="(?:primary|direct-move)"/);
 assert.doesNotMatch(markup, /<h3>Gamepad mapping<\/h3>|Editing pauses gamepad motion/);
-assert.match(markup, /<section class="card right-card">\s*<h2>TCP position<\/h2>/);
-assert.match(markup, /<section class="card right-card">\s*<h2>Gamepad<\/h2>/);
-assert.match(markup, /<\/div>\s*<section class="card">\s*<h2>Cameras<\/h2>/);
-assert.match(markup, /@media \(max-width: 1150px\)[\s\S]*?\.split > \.right-card \{ grid-column: auto; \}/);
+assert.doesNotMatch(markup, /<label>Task description|Saves available cameras, reported joint positions/);
+assert.match(markup, /<div class="dashboard-column">\s*<section class="card" aria-labelledby="jointsTitle">[\s\S]*?<h2>Board settings<\/h2>[\s\S]*?<h2>TCP position<\/h2>[\s\S]*?<\/div>\s*<div class="dashboard-column">\s*<section class="card">\s*<div class="camera-header">\s*<h2>Cameras<\/h2>[\s\S]*?<h2>Gamepad<\/h2>/);
+assert.match(markup, /class="camera-header">[\s\S]*?id="recordingTask"[\s\S]*?id="recordingToggle"[\s\S]*?<\/div>\s*<\/div>\s*<div id="cameraViews"/);
+const cameraViews = markup.match(/<div id="cameraViews"[\s\S]*?<\/div>\s*<p id="recordingStatus"/)[0];
+assert.doesNotMatch(cameraViews, /recording-controls|recordingTask|recordingToggle/);
+assert.match(markup, /@media \(max-width: 1150px\)[\s\S]*?\.dashboard \{ grid-template-columns: minmax\(0, 1fr\); \}/);
 const elements = new Map();
 
 function makeElement(id = '') {
   const element = {
-    id, _value: '', _html: '', descendants: [], style: {}, textContent: '',
+    id, _value: '', _html: '', descendants: [], style: {setProperty(key, value) { this[key] = value; }}, textContent: '',
     disabled: false, hidden: false, validity: {badInput: false},
     get value() { return this._value; }, set value(value) { this._value = String(value); },
     get innerHTML() { return this._html; },
@@ -56,13 +59,14 @@ const state = {
   },
   joints: {}, joints_age: null, tcp: null, tcp_error: 'Waiting for TF', status: {},
   plan: {state: 'none', message: 'No plan yet.'},
-  gamepad_settings: {revision: 'initial', settings: {deadzone: .1, joints: [
-    {control: 'left_x', invert: false}, {control: 'left_y', invert: true},
-    {control: 'right_y', invert: true}, {control: 'right_x', invert: false},
-    {control: 'lb_rb', invert: false},
+  gamepad_settings: {revision: 'initial', settings: {joints: [
+    {control: 'left_x', invert: false, deadzone: .1}, {control: 'left_y', invert: true, deadzone: .1},
+    {control: 'right_y', invert: true, deadzone: .1}, {control: 'right_x', invert: false, deadzone: .1},
+    {control: 'lb_rb', invert: false, deadzone: .1},
   ]}},
 };
 let unavailable = false;
+let boardConfigFailure = false;
 const requests = [];
 const context = vm.createContext({
   console, document: {getElementById: element, createElement: () => makeElement(), hasFocus: () => false},
@@ -74,6 +78,19 @@ const context = vm.createContext({
       if (url === '/api/gamepad_settings') {
         state.gamepad_settings = {settings: JSON.parse(options.body).settings, revision: 'saved'};
         return {ok: true, json: async () => ({ok: true, ...state.gamepad_settings})};
+      }
+      if (url === '/api/board_config')
+        return {ok: !boardConfigFailure, json: async () => ({
+          ok: !boardConfigFailure, message: boardConfigFailure ? 'Board rejected config' : 'Saved /home/panjacob/ROS2/NanoBee/NanoBeeDriver/config.yaml. More details',
+        })};
+      if (url === '/api/recording/start') {
+        state.recording = {state: 'recording', cameras: ['camera2'], elapsed_s: 0,
+                           path: '/workspace/Recordings/test', ready: true};
+        return {ok: true, json: async () => ({ok: true, recording: state.recording})};
+      }
+      if (url === '/api/recording/stop') {
+        state.recording.state = 'completed';
+        return {ok: true, json: async () => ({ok: true, recording: state.recording})};
       }
       return {ok: true, json: async () => ({ok: true})};
     }
@@ -100,6 +117,22 @@ async function main() {
   assert.equal(element('motor_joint1'), null);
   assert.equal(element('directButton').hidden, true);
   assert.equal(requests.length, 0);
+  assert.equal(element('recordingToggle').disabled, true);
+  assert.equal(element('recordingStatus').textContent, '');
+  assert.match(markup, /img\.camera \{[^}]*height: var\(--preview-height\); width: auto;/);
+  assert.doesNotMatch(markup, /img\.camera \{[^}]*width: 100%|object-fit: cover/);
+  element('cam').naturalWidth = 640; element('cam').naturalHeight = 480;
+  element('cam2').naturalWidth = 480; element('cam2').naturalHeight = 640;
+  for (const width of [900, 200]) {
+    element('cameraViews').clientWidth = width;
+    run('sizeCameraPreviews()');
+    const height = parseFloat(element('cameraViews').style['--preview-height']);
+    assert.ok(height <= 300);
+    if (width === 900) assert.equal(height, 300);
+    assert.ok((height - 2) * 640 / 480 + 2 <= width + .001);
+    assert.ok((height - 2) * 480 / 640 + 2 <= width + .001);
+  }
+  element('cameraViews').clientWidth = 0;
 
   state.config.scene_ready = true;
   state.joints = Object.fromEntries(Object.keys(state.config.joint_limits_deg)
@@ -157,6 +190,39 @@ async function main() {
   assert.equal(element('conn').textContent, 'connected');
   assert.equal(element('jogPlus_joint1').disabled, false);
   assert.equal(requests.length, 0);
+
+  // One live camera suffices. Recording never sends a motion command.
+  state.recording = {state: 'idle', ready: true, available_cameras: ['camera2']};
+  await run('poll()');
+  assert.equal(element('recordingToggle').disabled, true, 'task description is required');
+  element('recordingTask').value = 'Reach the target';
+  run('renderRecording()');
+  assert.equal(element('recordingToggle').disabled, false);
+  const prior = requests.length;
+  const startRecording = run('toggleRecording()');
+  await run('toggleRecording()');
+  await startRecording;
+  assert.equal(requests.length, prior + 1, 'double click must not start twice');
+  assert.deepEqual(requests.pop(), {url: '/api/recording/start', body: {task: 'Reach the target'}});
+  assert.equal(element('recordingToggle').textContent, 'Stop recording');
+  assert.equal(element('recordingTask').disabled, true);
+  run('recording = null');
+  await run('poll()');
+  assert.equal(element('recordingToggle').textContent, 'Stop recording', 'refresh recovers backend state');
+  await run('toggleRecording()');
+  assert.deepEqual(requests.pop(), {url: '/api/recording/stop', body: {}});
+  assert.match(element('recordingStatus').textContent, /Saved episode.*Recordings/);
+  assert.equal(element('recordingTask').disabled, false);
+  state.recording = {state: 'error', ready: false, error: 'camera2 stream became stale',
+                     path: '/workspace/Recordings/test'};
+  await run('poll()');
+  assert.match(element('recordingStatus').textContent, /Incomplete episode.*stale/);
+  assert.equal(element('recordingToggle').disabled, true);
+  unavailable = true;
+  await run('poll()');
+  assert.match(element('recordingStatus').textContent, /backend recording status unknown/);
+  unavailable = false;
+  await run('poll()');
 
   // Real bridge: motor status column, Enable/Disable buttons and Move all to targets.
   state.config.simulation = false;
@@ -259,8 +325,8 @@ async function main() {
   for (const [i, control] of ['right_x', 'left_y', 'right_y', 'right_x', 'lt_rt'].entries()) {
     element('padControl' + i).value = control;
     element('padInvert' + i).checked = i === 0 || i === 1 || i === 2;
+    element('padDeadzone' + i).value = i === 4 ? '.4' : '.2';
   }
-  element('padDeadzone').value = '.2';
   run('padSettingsEdited(); padLoop()');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(element('padStatus').textContent, 'connected');
@@ -269,11 +335,22 @@ async function main() {
   await run('savePadSettings()');
   assert.equal(state.gamepad_settings.settings.joints[0].control, 'right_x');
   assert.equal(state.gamepad_settings.settings.joints[4].control, 'lt_rt');
+  assert.equal(state.gamepad_settings.settings.joints[0].deadzone, .2);
+  assert.equal(state.gamepad_settings.settings.joints[4].deadzone, .4);
+  assert.equal(run("validPadSettings({joints: padSettings.joints.map((j, i) => ({...j, deadzone: i === 1 ? 1 : j.deadzone}))})"), false);
   run('padLoop()');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(element('padStatus').textContent, 'connected');
   assert.match(element('padinfo').textContent, /release controls/);
   pad.axes = [0, 0, 0, 0]; pad.buttons[5] = {pressed: false, value: 0};
+  pad.buttons[6] = {pressed: false, value: .3};
+  pad.buttons[7] = {pressed: false, value: .3};
+  assert.equal(run('padButtonsNeutral(navigator.getGamepads()[0])'), true);
+  pad.buttons[6] = {pressed: false, value: .45};
+  pad.buttons[7] = {pressed: false, value: .45};
+  assert.equal(run('padButtonsNeutral(navigator.getGamepads()[0])'), false);
+  pad.buttons[6] = {pressed: false, value: 0};
+  pad.buttons[7] = {pressed: false, value: 0};
   run('padLoop()');
   await new Promise(resolve => setImmediate(resolve));
   pad.axes[2] = .6;
@@ -281,7 +358,7 @@ async function main() {
   run('padLoop()');
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(Math.abs(requests.at(-1).body.axes[0] + .5) < 1e-10);
-  assert.ok(Math.abs(requests.at(-1).body.axes[4] - .5) < 1e-10);
+  assert.ok(Math.abs(requests.at(-1).body.axes[4] - (1 / 3)) < 1e-10);
   run('padSettingsEdited()');
   pad.buttons[1] = {pressed: true, value: 1};
   run('padLoop()');
@@ -295,6 +372,17 @@ async function main() {
   assert.equal(element('padStatus').className, 'bad');
   assert.equal(element('padinfo').hidden, true);
   assert.deepEqual(requests.at(-1).body.axes, [0, 0, 0, 0, 0]);
+
+  run("config.board_config_available = true; boardConfigText = 'motion: true\\n'; $('boardConfigText').value = boardConfigText");
+  await run('sendBoardConfig()');
+  assert.equal(element('boardConfigStatus').textContent, 'Saved');
+  assert.equal(element('msg').textContent, 'Saved');
+  assert.equal(requests.at(-1).url, '/api/board_config');
+  boardConfigFailure = true;
+  await run('sendBoardConfig()');
+  assert.equal(element('boardConfigStatus').textContent, 'Board rejected config');
+  assert.equal(element('boardConfigStatus').className, 'bad');
+  assert.equal(element('msg').textContent, 'Board rejected config');
   console.log('PASS: initial empty DOM, delayed ROS state, new rows and HTTP reconnect');
 }
 

@@ -184,7 +184,7 @@ default `['joint1', 'joint2']`).
 `ros2 launch arm_start arm.launch.py use_hardware:=true`, then open
 http://localhost:8080 (from Windows too).
 
-- Dark, honey-yellow layout: a sticky top bar holds the main buttons and status pills (link, board, gamepad, state, execution); **Board** shows the age of the latest joint state, or "not connected" when none is available. In simulation this reflects simulator data, not a physical board. **Gamepad** shows browser device connectivity; motion readiness and its reasons appear in the Gamepad card. **Joint targets** and **TCP position** share a row, followed by full-width **Cameras**, then **Board settings** and **Gamepad**. Paired cards stack on narrow screens.
+- Dark, honey-yellow layout: a sticky top bar holds the main buttons and status pills (link, board, gamepad, state, execution); **Board** shows the age of the latest joint state, or "not connected" when none is available. In simulation this reflects simulator data, not a physical board. **Gamepad** shows browser device connectivity; motion readiness and its reasons appear in the Gamepad card. **Joint targets**, **Board settings**, and **TCP position** stack in the left column; **Cameras** and **Gamepad** stack in the right column. The columns stack on narrow screens.
 - **STOP / START** (one button): STOP halts everything and latches; while stopped, jog, gamepad, Move all to targets, Execute plan and Home are blocked (in the page and in `web_viewer`/bridge) until **START**, which enables the motors and re-arms motion after STOP or a fault (also needed after a board restart). In Gazebo the button is always STOP (no latch). **Disable / Enable motors** (hardware only, no confirmation; disabling frees the joints and clears the home reference).
 - Hold − / + to jog a joint; **Jog speed** is a percentage (1–100 %) of each joint's `max_speed` from the board config.yaml (bridge `~/joint_settings`; in Gazebo of `max_jog_speed`), still capped by the bridge `max_jog_speed`. One shared "Target" column for planning or direct movement; **Joint units** selects degrees (default) or radians for joint positions, targets and gauges. On hardware each row has one Home button: **Home center** / **Home edge** for joints whose board `homing` is not `none` (bridge `~/home_<joint>`), otherwise **Current position is 0** (manual homing: after confirmation the joint's current position becomes 0°, via `~/set_zero_<joint>`). The hardware joint table also has a **Homing** column (`homed`, `homing…`, `failed`, `not homed`), an **Endstop** column (`PRESSED` / `released` for joints with a switch) and a **Motor** column per joint: `ON` (powered), `sleep` (power-save: `joints.jointN.idle_disable` switched the driver off after `motion.idle_timeout_ms` at rest; wakes on the next move), `OFF` (drivers disabled) or `–` (no fresh status).
 - Changing joint units preserves physical targets and an unchanged ready plan. TCP angles remain in degrees; the HTTP API still uses degrees and degrees/s.
@@ -219,7 +219,8 @@ http://localhost:8080 (from Windows too).
   but only while the page has focus. Default mapping: left stick X → joint1, left stick Y → joint2,
   right stick Y → joint3, right stick X → joint4, LB/RB → joint5, B → STOP.
   Choose a stick direction or the LB/RB or LT/RT pair for each joint, reverse its direction if
-  desired, and set the dead zone under **Gamepad**. Motion pauses while editing; release
+  desired, and set each joint's dead zone under **Gamepad**. Existing global dead-zone
+  settings are applied to each joint when loaded. Motion pauses while editing; release
   the controls before resuming. Button 1 remains STOP. Settings are saved in
   `~/.config/ros2_arm/gamepad/config.yaml` on the host (override with `gamepad_storage_path`), separate
   from the board's config file. A standard browser gamepad mapping is required. `joy_teleop` parameters still control maximum speed,
@@ -236,6 +237,77 @@ HTTP API (JSON body, `Content-Type: application/json` required): `/api/jog` `{"j
 the file is restored if the board rejects it; `GET /api/board_config` returns the file),
 `/api/joy` `{"axes": [...], "buttons": [...]}`; `GET /state` returns everything shown on the page;
 `GET /camera.mjpg` / `GET /camera.jpg` serve the USB camera, `GET /camera2.mjpg` / `GET /camera2.jpg` the phone camera.
+
+### Recording demonstrations for VLA training
+
+In the Cameras card, enter a **Task description** and click **Record** before
+demonstrating the task. **Stop recording** finalizes the entire interval, including
+stationary periods. These controls never enable, start or stop the robot. The
+robot's **STOP** remains separate and is captured as a motion-control event.
+Recording happens in the ROS backend and survives page refresh or closing the
+browser; reconnect to inspect its status or stop it.
+
+At least one live camera and fresh, complete joint positions are required. All
+cameras available at start participate; a camera appearing later joins only the
+next episode. If a participating camera or the joint stream stops updating for
+2 seconds, recording ends with **Incomplete episode**, retaining partial data.
+Invalid frames/joints, resolution changes, missed sampling deadlines, queue
+overflow, codec failures and disk errors also produce explicit errors. Motion
+control continues independently. Shutdown finalizes an active episode as incomplete.
+OpenCV MJPEG AVI requires even native frame dimensions; unsupported sizes are
+rejected rather than silently resized.
+
+The launch defaults to `<workspace>/Recordings/<UTC timestamp and unique suffix>/`.
+Set `recordings_dir:=/absolute/path` to choose another location. A directly run
+`web_viewer` defaults to `Recordings` in its working directory; override its
+`recordings_dir` ROS parameter if needed. Generated recordings are ignored by Git.
+The recorder uses the existing compressed-image topics, not extra camera-device
+connections. It needs `python3-opencv` (declared in `arm_web/package.xml`).
+
+| File | Contents |
+|---|---|
+| `camera.avi`, `camera2.avi` | Participating cameras only; MJPEG, 15 FPS, each camera's native resolution |
+| `samples.jsonl` | One synchronized observation row per video frame, with `frame_index`, `time_s`, receipt time, latest complete `joints`, joint age and per-camera source stamp, receipt time, sequence, age and `repeated` flag |
+| `joints.jsonl` | Initial joint sample plus all received valid joint samples during the episode: `names`, `positions_rad`, optional `velocities_rad_s`/`effort`, source stamp and host receipt time |
+| `actions.jsonl` | Timestamped observed commands, web request/result pairs, web execution trajectories/acceptance and controller status events |
+| `metadata.json` | Schema version, task, UTC boundaries, monotonic origin, topics, native sizes, FPS, initial robot/configuration snapshot, units, clock/action semantics, counts, completion status and error |
+
+All JSONL rows have host `received_monotonic_ns` and `time_s` relative to
+`metadata.start_monotonic_ns`. The initial joint sample may predate recording
+and therefore have negative `time_s`; its age is retained. Source ROS
+`sec`/`nanosec` timestamps are saved independently, including simulated time.
+Sampling aligns the latest received camera frames and joint state on a 15 FPS
+grid; slower cameras may repeat frames, explicitly marked `repeated`.
+**This is receipt-time alignment, not hardware synchronization.** AVI playback
+uses constant FPS; the JSONL timestamps are authoritative for actual timing.
+Frame index `i` corresponds to row `i` and frame `i` in every participating video.
+
+Observed `jog`, `joint_command` and `joint_trajectory` topic events preserve
+joint names, radians, rad/s, optional velocity limits and trajectory point timing.
+Web `web_request`/`web_response` events share a `request_id`; HTTP positions
+and jog velocities use degrees and degrees/s, while gamepad axes are normalized.
+Gamepad-generated jog commands are also observed on `jog`. Web-requested MoveIt
+execution includes the actual trajectory and acceptance event; its final
+endpoint result is logged with the corresponding HTTP request ID. Homing,
+motors and STOP requests/results and controller statuses are retained.
+**A sent/observed command is not proof that the controller accepted or executed
+it.** Refused requests remain explicit failures. External clients sending
+controller action goals directly are not covered by this command log; their
+resulting reported joint motion is still observed. Do not interpret homing
+service acceptance as completed homing; inspect the homing status events.
+
+On NanoBee, joint positions are estimates derived from reported motor steps,
+not encoder measurements. Videos/positions/actions form a versioned raw episode
+format, not a ready-made LeRobot or other VLA dataset. Training requires choosing
+an action representation, aligning/resampling observations and commands,
+normalizing units, filtering incomplete episodes and converting to the target
+framework. Task descriptions and configuration metadata support that conversion.
+
+API: `POST /api/recording/start {"task": "..."}` (nonempty, at most 2048
+characters), `POST /api/recording/stop {}`; both return recording status.
+`GET /state` includes `recording` readiness, state, selected/available cameras,
+elapsed time, frame count, path and error. Duplicate starts and invalid requests
+are rejected; stop waits for files and metadata to be finalized.
 
 ## 6.4 MoveIt 2 joint and TCP position planning
 

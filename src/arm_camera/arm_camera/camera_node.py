@@ -162,7 +162,11 @@ class CameraNode(Node):
         except (OSError, subprocess.TimeoutExpired) as exc:
             output, ok = str(exc), False
         for line in output.splitlines():
-            (log.info if ok else log.warn)(line)
+            # rclpy forbids mixing severities at a single call site.
+            if ok:
+                log.info(line)
+            else:
+                log.warn(line)
         if ok:
             self._setup_retry = SETUP_RETRY_MIN
         else:

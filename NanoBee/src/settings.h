@@ -30,7 +30,7 @@ struct Settings {
     HomingMode homing[NUM_JOINTS]    = { HOME_NONE, HOME_NONE, HOME_NONE, HOME_NONE, HOME_NONE };
     float      homeOffsetDeg[NUM_JOINTS] = { 0, 0, 0, 0, 0 };  // position assigned at the home reference
     float      jointHomingSpeed[NUM_JOINTS]     = { 0, 0, 0, 0, 0 };  // steps/s, 0 = homing.speed
-    int32_t    jointHomingMaxTravel[NUM_JOINTS] = { 0, 0, 0, 0, 0 };  // steps, 0 = homing.max_travel
+    float      jointHomingMaxTravelDeg[NUM_JOINTS] = { 0, 0, 0, 0, 0 };  // degrees, 0 = homing.max_travel
     bool       softLimits = true;  // active per joint once it is referenced (homed or Z)
     float      minDeg[NUM_JOINTS] = { -180, -180, -180, -180, -180 };
     float      maxDeg[NUM_JOINTS] = { 180, 180, 180, 180, 180 };
@@ -40,7 +40,7 @@ struct Settings {
     float   homingSpeed     = 500;
     float   homingAccel     = 2000;
     int32_t homingBackoff   = 200;
-    int32_t homingMaxTravel = 200000;
+    float   homingMaxTravelDeg = 400;
 
     bool endstopActiveLow = true;  // matches stock MKS Marlin config
 };

@@ -79,7 +79,7 @@ static bool applyJointKey(int j, const String& k, const String& v, Settings& s) 
     }
     if (k == "home_offset_deg") return toFloat(v, s.homeOffsetDeg[j], -100000, 100000);
     if (k == "homing_speed") return toFloat(v, s.jointHomingSpeed[j], 0, hz);
-    if (k == "homing_max_travel") return toInt(v, s.jointHomingMaxTravel[j], 0, 100000000);
+    if (k == "homing_max_travel") return toFloat(v, s.jointHomingMaxTravelDeg[j], 0, 100000);
     if (k == "min_deg") return toFloat(v, s.minDeg[j], -100000, 100000);
     if (k == "max_deg") return toFloat(v, s.maxDeg[j], -100000, 100000);
     return false;
@@ -139,7 +139,7 @@ static bool applyKey(const String& k, const String& raw, Settings& s) {
     if (k == "homing.speed") return toFloat(v, s.homingSpeed, 1, hz);
     if (k == "homing.accel") return toFloat(v, s.homingAccel, 1, 1e7);
     if (k == "homing.backoff") return toInt(v, s.homingBackoff, 0, 1000000);
-    if (k == "homing.max_travel") return toInt(v, s.homingMaxTravel, 1, 100000000);
+    if (k == "homing.max_travel") return toFloat(v, s.homingMaxTravelDeg, 0.001, 100000);
 
     if (k == "endstops.active_low") return toBool(v, s.endstopActiveLow);
 
@@ -239,7 +239,7 @@ String toYaml(const Settings& s) {
         y += "    homing_dir: " + String(s.homingDir[j]) + "\n";
         y += "    home_offset_deg: " + String(s.homeOffsetDeg[j], 3) + "\n";
         y += "    homing_speed: " + String(s.jointHomingSpeed[j], 0) + "\n";
-        y += "    homing_max_travel: " + String(s.jointHomingMaxTravel[j]) + "\n";
+        y += "    homing_max_travel: " + String(s.jointHomingMaxTravelDeg[j], 3) + "\n";
         y += "    min_deg: " + String(s.minDeg[j], 3) + "\n";
         y += "    max_deg: " + String(s.maxDeg[j], 3) + "\n";
     }
@@ -248,7 +248,7 @@ String toYaml(const Settings& s) {
     y += "  speed: " + String(s.homingSpeed, 0) + "\n";
     y += "  accel: " + String(s.homingAccel, 0) + "\n";
     y += "  backoff: " + String(s.homingBackoff) + "\n";
-    y += "  max_travel: " + String(s.homingMaxTravel) + "\n";
+    y += "  max_travel: " + String(s.homingMaxTravelDeg, 3) + "\n";
     y += "endstops:\n";
     y += "  active_low: " + String(s.endstopActiveLow ? "true" : "false") + "\n";
     return y;

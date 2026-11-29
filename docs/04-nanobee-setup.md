@@ -81,12 +81,12 @@ The older form with one list per key (`steps_per_deg: [a, b, c, d, e]`) is still
 | `joints.jointN.idle_disable` | `true`: the joint's driver switches off after `motion.idle_timeout_ms` at rest (cooler motors/drivers, less power) and wakes on the next move. Position and home reference are kept, so use it only for joints that hold their pose unpowered (now joint1 + joint5) |
 | `joints.jointN.homing` | `none`, `edge` (switch = `home_offset_deg`) or `center` (switch hit from both sides, middle = `home_offset_deg`); joint1 = `center`, joint2 = `edge`, the others `none` |
 | `joints.jointN.homing_dir`, `home_offset_deg` | direction of the first approach; angle given to the home reference |
-| `joints.jointN.homing_speed`, `homing_max_travel` | optional per-joint seek speed (steps/s, slow touch = speed / 5) and search distance (steps); `0` = use `homing.speed` / `homing.max_travel` |
+| `joints.jointN.homing_speed`, `homing_max_travel` | optional per-joint seek speed (steps/s, slow touch = speed / 5) and search distance (degrees); `0` = use `homing.speed` / `homing.max_travel` |
 | `joints.soft_limits`, `jointN.min_deg`, `jointN.max_deg` | global switch; range per joint, enforced once the joint is referenced (homed or set with `Z`) |
 | `motion.blend` | `true`: timed `T` segments run back to back without stopping (needed for smooth ROS trajectories) |
 | `motion.default_speed`, `default_accel`, `jog_timeout_ms` | `M` defaults, jog watchdog |
 | `motion.idle_timeout_ms` | rest time before `idle_disable` joints switch off (5000; `0` = never) |
-| `homing.enabled`, `speed`, `backoff`, `max_travel` | `false` rejects `H`; homing speeds/distances in steps |
+| `homing.enabled`, `speed`, `backoff`, `max_travel` | `false` rejects `H`; homing speeds/backoff in steps, `max_travel` in degrees |
 | `endstops.active_low` | switch polarity (all switches) |
 
 Upload (the board must be idle; applied at once, Wi-Fi changes need a reboot):
@@ -142,7 +142,7 @@ Positions are absolute steps, speeds steps/s.
    **Homing joint2** (`edge`, Y-MIN, GPIO 32) – the switch sits on one side only. Start with the
    arm at the top (0°), then `H 1`: it creeps toward +90° (`homing_dir: 1`, `homing_speed: 400`
    = 3°/s), backs off, touches the switch slowly and sets that point to `home_offset_deg` (90).
-   `homing_max_travel` (12667 steps = 95°) stops it with `# err home 1: endstop not found`.
+   `homing_max_travel: 95` stops it after 95° with `# err home 1: endstop not found`.
    If it moves away from the switch, flip `homing_dir`.
 6. **Soft limits** – `min_deg` / `max_deg` apply once a joint is referenced: moves outside are
    rejected (`err limit`), jogs stop at the edge. `arm.launch.py` also uses them as the URDF joint

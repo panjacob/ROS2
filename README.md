@@ -105,6 +105,16 @@ without collision checking. The banana is static. Use `gazebo_gui:=false`
 to disable the Gazebo window. See [Gazebo setup and first task](docs/09-gazebo.md)
 for scene configuration and the remaining desktop validation.
 
+For demonstration datasets, enter a **Task description** in the Cameras card and click
+**Record**. One or both live cameras and fresh, complete joint positions are required.
+**Stop recording** saves the whole episode, including pauses, under
+`Recordings/<episode>/`; it does **not** stop robot motion. Each episode contains
+15 FPS camera videos, timestamped joint samples, motion-command events and metadata.
+Camera previews share a height without cropping; recordings retain native resolution.
+Override storage with `recordings_dir:=/absolute/path`. See the
+[recording format and limitations](docs/06-ros2-software.md#recording-demonstrations-for-vla-training)
+before converting episodes for VLA training.
+
 Run tests: `colcon test --packages-select arm_sim arm_web arm_gazebo arm_nanobee_bridge && colcon test-result --verbose`
 
 ## Documentation
