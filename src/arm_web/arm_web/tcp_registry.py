@@ -44,10 +44,15 @@ def quaternion_from_rpy_degrees(rpy_deg):
 
 def rpy_degrees_from_quaternion(rotation):
     x, y, z, w = rotation.x, rotation.y, rotation.z, rotation.w
-    roll = math.atan2(2 * (w*x + y*z), 1 - 2 * (x*x + y*y))
     sin_pitch = 2 * (w*y - z*x)
     pitch = math.asin(max(-1.0, min(1.0, sin_pitch)))
-    yaw = math.atan2(2 * (w*z + x*y), 1 - 2 * (y*y + z*z))
+    if abs(sin_pitch) >= 1.0 - 1e-12:
+        # At vertical pitch, choose roll zero and preserve the combined rotation in yaw.
+        roll = 0.0
+        yaw = math.atan2(2 * (w*z - x*y), 1 - 2 * (x*x + z*z))
+    else:
+        roll = math.atan2(2 * (w*x + y*z), 1 - 2 * (x*x + y*y))
+        yaw = math.atan2(2 * (w*z + x*y), 1 - 2 * (y*y + z*z))
     return [math.degrees(value) for value in (roll, pitch, yaw)]
 
 

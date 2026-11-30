@@ -16,7 +16,8 @@ from launch.events import Shutdown
 from launch.substitutions import FindExecutable, LaunchConfiguration
 from launch_ros.actions import Node
 
-from arm_gazebo.scene import load_scene, write_world
+from arm_gazebo.scene import (BANANA_MODELS, banana_contact_topic, load_scene, object_local_shapes,
+                              scene_object, write_gripper_sdf, write_world)
 
 
 def _start(context):
@@ -34,6 +35,8 @@ def _start(context):
         # Spawn this launch's model even if another ROS node publishes robot_description.
         model = temporary / 'arm.urdf'
         model.write_text(description, encoding='utf-8')
+        if 'gripper_left_jaw' in description:
+            model = write_gripper_sdf(model, temporary / 'arm.sdf')
         model_source = ['-file', str(model)]
     partition = 'arm_gazebo_' + uuid.uuid4().hex
     # Run server and GUI directly, so launch owns and signals both processes.
@@ -62,7 +65,7 @@ def _start(context):
     )
     controllers = Node(
         package='controller_manager', executable='spawner', output='screen',
-        arguments=['joint_state_broadcaster', 'gazebo_arm_controller',
+        arguments=['joint_state_broadcaster', 'gazebo_arm_controller', 'gazebo_gripper_controller',
                    '--param-file', str(share / 'config/controllers.yaml'),
                    '--controller-manager-timeout', '90', '--switch-timeout', '30'],
         # Lyrical forwards the spawner's ROS parameter files to controllers.
@@ -89,6 +92,22 @@ def _start(context):
                                  arguments=[f'/camera_{i}/image_raw' for i in range(1, len(cameras) + 1)],
                                  parameters=[{'use_sim_time': True}], output='screen'))
 
+    banana_bridge = []
+    object_id = scene_object(scene)
+    if scene[object_id].get('dynamic'):
+        arguments = []
+        models = BANANA_MODELS if object_id == 'banana' else ('cube',)
+        if object_id == 'banana':
+            arguments.extend(['/world/tabletop/create@ros_gz_interfaces/srv/SpawnEntity',
+                              '/world/tabletop/remove@ros_gz_interfaces/srv/DeleteEntity'])
+        for name in models:
+            arguments.append(f'/model/{name}/pose@geometry_msgs/msg/Pose[gz.msgs.Pose')
+            arguments.extend(
+                f'{banana_contact_topic(name, i)}@ros_gz_interfaces/msg/Contacts[gz.msgs.Contacts'
+                for i, _ in enumerate(object_local_shapes(scene)))
+        banana_bridge.append(Node(package='ros_gz_bridge', executable='parameter_bridge',
+                                  name='banana_bridge', arguments=arguments, output='screen'))
+
     return [
         SetEnvironmentVariable('GZ_PARTITION', partition),
         LogInfo(msg=f'Gazebo transport partition: {partition}'),
@@ -103,6 +122,7 @@ def _start(context):
              arguments=['/world/tabletop/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock'],
              remappings=[('/world/tabletop/clock', '/clock')],
              output='screen'),
+        *banana_bridge,
         spawn,
     ]
 

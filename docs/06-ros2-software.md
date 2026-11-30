@@ -188,13 +188,17 @@ http://localhost:8080 (from Windows too).
   Definitions and the selection persist in `~/.config/ros2_arm/tcps.json`; override
   the path with the `tcp_storage_path` launch argument. The built-in `tool0` is the
   zero-offset TCP and cannot be edited or deleted.
-- TCP targets: select **Active TCP**, enter all three **Target X/Y/Z [mm]** in the
-  displayed reference frame (default `world`), then **Preview TCP plan** → review RViz
-  → **Execute TCP plan**. **Use current TCP position** copies fresh coordinates;
-  polling preserves edited targets. Preview and execution require fresh joint/TF state.
-  The selected tool's saved offset is included in the goal. Orientation is free for
-  this 5-DOF arm; this is collision-planned motion, not a guaranteed straight TCP path.
+- TCP targets use the displayed reference frame (default `world`). Select **Active TCP**
+  and enter **Target X/Y/Z [mm]**. **Use current TCP position** copies XYZ from TF.
+  Use **Preview TCP plan**, review the path in RViz, then select **Execute TCP plan**.
+  The planner can choose the orientation.
   The saved TCP definition does not add a tool collision body to the robot model.
+- **Move relative to TCP** translates along or rotates about the selected TCP's
+  local X, Y and Z axes. In Gazebo, hold a direction to jog and release it to stop.
+  MoveIt checks each short segment before it is sent. Speed defaults to 5 mm/s
+  or 3°/s. Other backends use a planned step per click. Some directions are
+  unavailable near joint limits or singularities, or when the five-axis arm
+  cannot rotate about the requested axis in its current pose.
 - Cameras follow the configured input list and are labelled **Camera 1**, **Camera 2**, and so on. See [USB camera setup](02-dev-environment.md#241-usb-cameras) and [Gazebo camera setup](09-gazebo.md#camera-in-the-web-panel).
 - Gamepad: the browser reads it (Gamepad API, so Windows drivers work – WSL has no gamepad driver)
   and POSTs it to `/api/joy` → `/joy` → `joy_teleop` → `/jog`. Always on when a pad is connected
@@ -265,10 +269,12 @@ Execution on hardware goes through the bridge's trajectory action (see
 tested only offline, not on the physical arm. After STOP or a fault the bridge rejects
 goals until **Unlock / re-arm**.
 
-TCP position planning uses `/api/plan_tcp` with a configured `tcp_name` and finite
-`x_mm`, `y_mm`, `z_mm` in `reference_frame` (default `world`). It constrains the
-selected TCP origin, including its offset from `tool0`, and leaves orientation
-free. Planning errors, unreachable targets and collisions are reported without a
+TCP planning uses `/api/plan_tcp` with a configured `tcp_name` and finite
+`x_mm`, `y_mm`, `z_mm` in `reference_frame` (default `world`). The planner accounts
+for the TCP's saved offset from `tool0`. Relative movement uses `/api/tcp/step`
+with `tcp_name`, `kind` (`translate` or `rotate`), `axis` (`x`, `y`, or `z`), and
+signed `step` in millimetres or degrees respectively.
+Planning errors, unreachable targets and collisions are reported without a
 direct-motion fallback. Joint and TCP previews share one stored, single-use plan
 and the same RViz preview and execution actions. Editing a TCP target or selected
 TCP definition, selecting/saving/deleting a TCP, and other motion invalidate the

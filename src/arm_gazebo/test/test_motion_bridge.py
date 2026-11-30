@@ -60,6 +60,9 @@ def bridge(monkeypatch):
     bridge.generation = bridge.reserved_generation = 0
     bridge.cancel_pending = False
     bridge.internal_goal = None
+    bridge._tcp_mode = False
+    bridge._tcp_validation = None
+    bridge._joint_feedback = {}
     bridge.published, bridge.reports = [], []
     bridge.publisher = SimpleNamespace(publish=bridge.published.append)
     bridge.status = SimpleNamespace(publish=bridge.reports.append)
@@ -99,6 +102,36 @@ def test_replacement_jog_starts_at_measured_state(bridge):
     assert start.time_from_start.nanosec == 0
     assert list(end.positions) == [.12, -.2]
     assert end.time_from_start.nanosec == 120_000_000
+
+
+@pytest.mark.parametrize('verdict', ['clear', 'collision', 'released'])
+def test_tcp_jog_validates_segment_before_sending_and_discards_late_checks(bridge, verdict):
+    checks = []
+
+    def check(request):
+        pending = Future()
+        checks.append((request, pending))
+        return pending
+
+    bridge._validity = SimpleNamespace(service_is_ready=lambda: True, call_async=check)
+    bridge._joint_feedback['gripper_left_joint'] = .02
+    bridge.jog.last_sim_time = 0.
+    bridge._tcp_jog(JointState(name=['joint1'], velocity=[.1]))
+    bridge._tick()
+    assert not bridge.published
+    assert len(checks) == 3
+    assert [list(request.robot_state.joint_state.position) for request, _ in checks] == [
+        [.02, 0., 0.], [.02, .006, 0.], [.02, .012, 0.]]
+    if verdict == 'released':
+        bridge._tcp_jog(JointState(name=['joint1'], velocity=[0.]))
+    for i, (_, pending) in enumerate(checks):
+        pending.set_result(SimpleNamespace(valid=verdict != 'collision' or i != 1))
+    trajectory, = bridge.published
+    assert len(trajectory.points) == (2 if verdict == 'clear' else 1)
+    if verdict == 'clear':
+        assert list(trajectory.points[-1].positions) == [.012, 0.]
+    else:
+        assert not bridge.jog.active
 
 
 @pytest.mark.parametrize('code,status,outcome', [

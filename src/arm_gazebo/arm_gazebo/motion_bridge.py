@@ -1,9 +1,11 @@
 """Arbitrate web jogging and MoveIt plans before the Gazebo trajectory controller."""
 
+import math
 import time
 
 from action_msgs.msg import GoalStatus
 from control_msgs.action import FollowJointTrajectory
+from moveit_msgs.srv import GetStateValidity
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -23,6 +25,9 @@ class MotionBridge:
         self.reserved_generation = 0
         self.internal_goal = None
         self.cancel_pending = False
+        self._tcp_mode = False
+        self._tcp_validation = None
+        self._joint_feedback = {}
         group = ReentrantCallbackGroup()
         self.client = ActionClient(node, FollowJointTrajectory,
                                    '/gazebo_arm_controller/follow_joint_trajectory',
@@ -33,11 +38,13 @@ class MotionBridge:
             cancel_callback=self._cancel, callback_group=group)
         self.publisher = node.create_publisher(
             JointTrajectory, '/gazebo_arm_controller/joint_trajectory', 10)
+        self._validity = node.create_client(GetStateValidity, 'check_state_validity')
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.status = node.create_publisher(String, '~/trajectory_status', latched)
         node.create_subscription(String, 'robot_description', self._description, latched)
         node.create_subscription(JointState, 'joint_states', self._state, 10)
         node.create_subscription(JointState, 'jog', self._jog, 10)
+        node.create_subscription(JointState, 'tcp_jog', self._tcp_jog, 10)
         node.create_timer(0.05, self._tick, clock=node._wall_clock)
         self._report('Gazebo motion ready; waiting for joint state')
 
@@ -46,13 +53,31 @@ class MotionBridge:
 
     def _description(self, message):
         if self.jog is None:
-            self.jog = JointJog(message.data)
+            self.jog = JointJog(message.data, exclude=('gripper_left_joint', 'gripper_right_joint'))
 
     def _state(self, message):
         if self.jog is not None:
+            self._joint_feedback.update(zip(message.name, message.position))
             self.jog.update(message.name, message.position, time.monotonic())
 
     def _jog(self, message):
+        if not self._tcp_mode:
+            self._set_jog(message)
+
+    def _tcp_jog(self, message):
+        if not any(message.velocity):
+            if self._tcp_mode:
+                self._stop_tcp()
+            return
+        if self.jog is None or self.reserved or (self.jog.active and not self._tcp_mode):
+            return
+        if self._tcp_mode and self.jog.blocked:
+            self.jog.command_stamp = time.monotonic()
+            return
+        self._tcp_mode = True
+        self._set_jog(message)
+
+    def _set_jog(self, message):
         if self.jog is None:
             return
         if self.reserved:
@@ -70,7 +95,7 @@ class MotionBridge:
         if positions is not None:
             self._publish(positions, hold=True)
 
-    def _publish(self, positions, hold=False):
+    def _publish(self, positions, hold=False, start=None):
         trajectory = JointTrajectory(joint_names=self.jog.names)
         if hold:
             trajectory.points = [JointTrajectoryPoint(
@@ -80,7 +105,8 @@ class MotionBridge:
             # from the previous desired point can add a step to a jog command.
             target = JointTrajectoryPoint(positions=positions)
             target.time_from_start.nanosec = int(self.jog.horizon * 1e9)
-            trajectory.points = [JointTrajectoryPoint(positions=self.jog.positions), target]
+            trajectory.points = [
+                JointTrajectoryPoint(positions=self.jog.positions if start is None else start), target]
         # A zero header timestamp starts the bounded segment on receipt in sim time.
         self.publisher.publish(trajectory)
 
@@ -90,11 +116,75 @@ class MotionBridge:
         command = self.jog.tick(time.monotonic(), self.node.get_clock().now().nanoseconds/1e9)
         if command is not None:
             positions, hold = command
-            self._publish(positions, hold)
-            self._report('Jog stopped' if hold else 'Jogging (without collision checking)')
+            if self._tcp_mode:
+                if hold:
+                    self._stop_tcp(hold=positions)
+                else:
+                    self._check_tcp_segment(positions)
+            else:
+                self._publish(positions, hold)
+                self._report('Jog stopped' if hold else 'Jogging (without collision checking)')
+        elif (self._tcp_mode and not self.jog.active and
+              (not self.jog.blocked or time.monotonic() - self.jog.command_stamp >= self.jog.timeout)):
+            self._stop_tcp()
+
+    def _stop_tcp(self, *, hold=None, blocked=False, message='TCP jog stopped'):
+        self._tcp_validation = None
+        self._tcp_mode = blocked
+        positions = self.jog.stop(time.monotonic(), disarm=blocked)
+        self._hold(positions if hold is None else hold)
+        self._report(message)
+
+    def _check_tcp_segment(self, target):
+        now = time.monotonic()
+        if self._tcp_validation is not None:
+            if now - self._tcp_validation[0] >= self.jog.horizon:
+                self._stop_tcp(blocked=True, message='TCP jog stopped: collision check timed out')
+            return
+        if not self._validity.service_is_ready():
+            self._stop_tcp(blocked=True, message='TCP jog stopped: collision checking unavailable')
+            return
+        start = self.jog.positions
+        requests = []
+        for positions in (start, [(a+b)/2 for a, b in zip(start, target)], target):
+            request = GetStateValidity.Request(group_name='arm')
+            joints = {**self._joint_feedback, **dict(zip(self.jog.names, positions))}
+            if not all(map(math.isfinite, joints.values())):
+                self._stop_tcp(blocked=True, message='TCP jog stopped: invalid joint feedback')
+                return
+            request.robot_state.is_diff = True
+            request.robot_state.joint_state = JointState(
+                name=list(joints), position=list(joints.values()))
+            requests.append(self._validity.call_async(request))
+        pending = self._tcp_validation = (now, requests)
+
+        def checked(_):
+            if self._tcp_validation is not pending or not all(r.done() for r in requests):
+                return
+            self._tcp_validation = None
+            if not self.jog.active or time.monotonic() - self.jog.command_stamp >= self.jog.timeout:
+                self._stop_tcp()
+                return
+            try:
+                valid = all(r.result().valid for r in requests)
+            except Exception:
+                self._stop_tcp(blocked=True, message='TCP jog stopped: collision check failed')
+                return
+            if not valid:
+                self._stop_tcp(blocked=True, message='TCP jog stopped: collision or joint limit')
+            elif (time.monotonic() - now < self.jog.horizon
+                  and max(abs(a-b) for a, b in zip(start, self.jog.positions)) < .01
+                  and self.jog.fresh(time.monotonic())):
+                self._publish(target, start=start)
+                self._report('TCP jogging')
+
+        for request in requests:
+            request.add_done_callback(checked)
 
     def stop(self):
         self.generation += 1
+        self._tcp_validation = None
+        self._tcp_mode = False
         if self.jog is not None:
             self._hold(self.jog.stop(time.monotonic(), disarm=True))
         if self.internal_goal is not None:

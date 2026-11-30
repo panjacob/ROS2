@@ -52,6 +52,9 @@
   .tcp-editor label { display: flex; flex-direction: column; gap: .2em; font-size: .9em; }
   .tcp-editor input { width: 6.3em; }
   .tcp-editor input#tcpName { width: 10em; }
+  .tcp-steps { margin: 1em 0 0; padding: .8em; border: 1px solid #dde2e8; border-radius: 6px; }
+  .tcp-steps .row + .row { margin-top: .7em; }
+  .tcp-steps .axis-buttons { display: inline-flex; gap: .25em; }
   img.camera { display: block; width: 100%; max-width: 640px; border-radius: 6px; background: #111; }
   img.camera[hidden] { display: none; }
   .cameras { display: flex; gap: 1em; flex-wrap: wrap; }
@@ -120,6 +123,30 @@
   </details>
 </div>
 
+<div class="card" id="gripperCard" hidden>
+  <h2>Gripper</h2>
+  <p>Jaw opening <b id="gripperActual">–</b> mm</p>
+  <div class="row actions">
+    <button id="gripperOpen" onclick="moveGripper(config.gripper.max_mm)" disabled>Open</button>
+    <button id="gripperClose" onclick="moveGripper(config.gripper.min_mm)" disabled>Close</button>
+    <label>Target [mm] <input id="gripperTarget" type="number" min="16" max="64" value="52" step="0.5"></label>
+    <button id="gripperMove" onclick="moveGripper($('gripperTarget').valueAsNumber)" disabled>Set opening</button>
+  </div>
+  <div id="gripperForcePanel" hidden>
+    <div class="row actions">
+      <label>Grip force [N] <input id="gripperForceTarget" type="number" min="0.1" max="15" value="4" step="0.1"></label>
+      <button id="gripperForceButton" onclick="setGripForce()" disabled>Grip and hold</button>
+    </div>
+    <p class="hint">
+      Target <b id="gripperForceSet">–</b> N · Load <b id="gripperForceActual">–</b> N ·
+      <span id="graspObjectLabel">Banana</span> <b id="bananaCondition">–</b>
+    </p>
+    <p class="hint" id="gripperPadContact"></p>
+    <p class="hint" id="gripperHoldHint"></p>
+  </div>
+  <p class="muted hint" id="gripperStatus" role="status">Waiting for the gripper controller…</p>
+</div>
+
 <div class="card">
   <h2>TCP position</h2>
   <span class="muted" id="tcpFrames">world → tool0, origin (0, 0, 0) of tool0</span>
@@ -138,10 +165,11 @@
   <div class="row" style="margin-top:1em">
     <label>Active TCP <select id="tcpSelect" onchange="selectTcp(this.value)"></select></label>
   </div>
-  <p class="hint" id="tcpTargetFrame">Target: selected TCP origin in world [mm].</p>
+  <p class="hint" id="tcpTargetFrame">Target in world.</p>
   <div id="demoTarget" hidden>
     <p class="hint" id="demoTargetHint"></p>
-    <button onclick="useDemoTarget()">Use target above banana</button>
+    <button id="demoPickup" onclick="useDemoTarget()">Use target above banana</button>
+    <button id="demoPlacement" onclick="useDemoTarget(config.banana?.placement_target_mm)" hidden>Use platform target</button>
     <p class="hint">Gazebo supports plans and joint Jog. Gamepad and direct target moves are unavailable.</p>
   </div>
   <div class="tcp-editor">
@@ -149,14 +177,47 @@
     <label>Target Y [mm] <input id="tcpTargetY" type="number" step="any" oninput="tcpTargetChanged()"></label>
     <label>Target Z [mm] <input id="tcpTargetZ" type="number" step="any" oninput="tcpTargetChanged()"></label>
   </div>
-  <p class="hint">Orientation is free (5 DOF). Preview checks collisions; the TCP path need not be a straight line. Joint units do not change these millimetres.</p>
   <div class="actions">
     <button id="tcpCopyButton" onclick="copyCurrentTcpToPlan()" disabled>Use current TCP position</button>
     <button class="primary" id="tcpPlanButton" onclick="planTcp()" disabled>Preview TCP plan</button>
     <button class="primary" id="tcpExecuteButton" onclick="executeJoints('tcp')" disabled>Execute TCP plan</button>
   </div>
-  <p id="tcpPlanStatus" class="muted" role="status" aria-live="polite">Enter X, Y and Z, preview in RViz, then execute.</p>
   <p id="tcpExecutionHint" class="hint"></p>
+  <fieldset class="tcp-steps" id="tcpSteps" disabled>
+    <legend>Move relative to TCP</legend>
+    <div class="row">
+      <label><span id="tcpMoveUnit">Move [mm]</span> <input id="tcpTranslateStep" type="number" min="1" max="20" step="any" value="5"></label>
+      <span class="axis-buttons">
+        <button aria-label="Move along negative TCP X" onpointerdown="startTcpHold(event, 'translate', 'x', -1)" onkeydown="startTcpHold(event, 'translate', 'x', -1)" onclick="stepTcp('translate', 'x', -1)">−X</button>
+        <button aria-label="Move along positive TCP X" onpointerdown="startTcpHold(event, 'translate', 'x', 1)" onkeydown="startTcpHold(event, 'translate', 'x', 1)" onclick="stepTcp('translate', 'x', 1)">+X</button>
+      </span>
+      <span class="axis-buttons">
+        <button aria-label="Move along negative TCP Y" onpointerdown="startTcpHold(event, 'translate', 'y', -1)" onkeydown="startTcpHold(event, 'translate', 'y', -1)" onclick="stepTcp('translate', 'y', -1)">−Y</button>
+        <button aria-label="Move along positive TCP Y" onpointerdown="startTcpHold(event, 'translate', 'y', 1)" onkeydown="startTcpHold(event, 'translate', 'y', 1)" onclick="stepTcp('translate', 'y', 1)">+Y</button>
+      </span>
+      <span class="axis-buttons">
+        <button aria-label="Move along negative TCP Z" onpointerdown="startTcpHold(event, 'translate', 'z', -1)" onkeydown="startTcpHold(event, 'translate', 'z', -1)" onclick="stepTcp('translate', 'z', -1)">−Z</button>
+        <button aria-label="Move along positive TCP Z" onpointerdown="startTcpHold(event, 'translate', 'z', 1)" onkeydown="startTcpHold(event, 'translate', 'z', 1)" onclick="stepTcp('translate', 'z', 1)">+Z</button>
+      </span>
+    </div>
+    <div class="row">
+      <label><span id="tcpRotateUnit">Rotate [°]</span> <input id="tcpRotateStep" type="number" min="1" max="10" step="any" value="3"></label>
+      <span class="axis-buttons">
+        <button aria-label="Rotate about TCP X in the negative direction" onpointerdown="startTcpHold(event, 'rotate', 'x', -1)" onkeydown="startTcpHold(event, 'rotate', 'x', -1)" onclick="stepTcp('rotate', 'x', -1)">−X</button>
+        <button aria-label="Rotate about TCP X in the positive direction" onpointerdown="startTcpHold(event, 'rotate', 'x', 1)" onkeydown="startTcpHold(event, 'rotate', 'x', 1)" onclick="stepTcp('rotate', 'x', 1)">+X</button>
+      </span>
+      <span class="axis-buttons">
+        <button aria-label="Rotate about TCP Y in the negative direction" onpointerdown="startTcpHold(event, 'rotate', 'y', -1)" onkeydown="startTcpHold(event, 'rotate', 'y', -1)" onclick="stepTcp('rotate', 'y', -1)">−Y</button>
+        <button aria-label="Rotate about TCP Y in the positive direction" onpointerdown="startTcpHold(event, 'rotate', 'y', 1)" onkeydown="startTcpHold(event, 'rotate', 'y', 1)" onclick="stepTcp('rotate', 'y', 1)">+Y</button>
+      </span>
+      <span class="axis-buttons">
+        <button aria-label="Rotate about TCP Z in the negative direction" onpointerdown="startTcpHold(event, 'rotate', 'z', -1)" onkeydown="startTcpHold(event, 'rotate', 'z', -1)" onclick="stepTcp('rotate', 'z', -1)">−Z</button>
+        <button aria-label="Rotate about TCP Z in the positive direction" onpointerdown="startTcpHold(event, 'rotate', 'z', 1)" onkeydown="startTcpHold(event, 'rotate', 'z', 1)" onclick="stepTcp('rotate', 'z', 1)">+Z</button>
+      </span>
+    </div>
+    <p class="hint" id="tcpMoveHint">Each click plans and executes one step. Axes follow the selected TCP. Rotation keeps the TCP point in place and depends on the arm's current pose.</p>
+  </fieldset>
+  <p id="tcpPlanStatus" class="muted" role="status" aria-live="polite">Enter X, Y and Z or choose a relative TCP step.</p>
   <details>
     <summary>TCP settings</summary>
     <div class="row" style="margin-top:.8em">
@@ -388,16 +449,17 @@ function freshTcpState() {
 
 function updatePlanButtons() {
   const sceneReady = config.scene_ready !== false;
-  const jogActive = config.jog_active || !!jogTimer;
-  const executable = !jogActive && sceneReady && freshJointState() && config.execution_available && planId && planReady && !planPending && !executionPending;
+  const jogActive = config.jog_active || !!jogTimer || !!tcpHold;
+  const executable = !jogActive && sceneReady && freshJointState() && config.execution_available && planId && planReady && !planPending && !executionPending && !gripperPending;
   $('executeButton').disabled = !executable || planKind !== 'joints';
   $('tcpExecuteButton').disabled = !executable || planKind !== 'tcp' || !freshTcpState();
   $('tcpCopyButton').disabled = !freshTcpState() || planPending || executionPending;
-  $('tcpPlanButton').disabled = jogActive || !sceneReady || !freshTcpState() || planPending || executionPending;
-  $('planButton').disabled = jogActive || !sceneReady || !connected || planPending || executionPending;
+  $('tcpPlanButton').disabled = jogActive || !sceneReady || !freshTcpState() || planPending || executionPending || gripperPending;
+  $('tcpSteps').disabled = !tcpHold && !tcpStepAvailable();
+  $('planButton').disabled = jogActive || !sceneReady || !connected || planPending || executionPending || gripperPending;
   $('directButton').disabled = config.direct_motion_available === false || !connected || executionPending;
   for (const name of Object.keys(config.joint_limits_deg || {})) {
-    const disabled = !jogAvailable() || !sceneReady || !freshJointState() || executionPending || stopPending;
+    const disabled = !jogAvailable() || !sceneReady || !freshJointState() || executionPending || stopPending || gripperPending || !!tcpHold;
     for (const prefix of ['jogMinus_', 'jogPlus_']) {
       const button = $(prefix + name);
       if (button) button.disabled = disabled;
@@ -407,9 +469,9 @@ function updatePlanButtons() {
 
 function jogAvailable() { return (config.jog_available ?? config.direct_motion_available) !== false; }
 
-function useDemoTarget() {
-  if (!config.demo_target_mm || executionPending) return;
-  for (const [i, axis] of [...'XYZ'].entries()) $('tcpTarget' + axis).value = config.demo_target_mm[i];
+function useDemoTarget(target = config.demo_target_mm) {
+  if (!target || executionPending) return;
+  for (const [i, axis] of [...'XYZ'].entries()) $('tcpTarget' + axis).value = target[i];
   tcpTargetChanged();
 }
 
@@ -447,6 +509,95 @@ async function planTcp() {
   await requestPlan('/api/plan_tcp', target, 'tcp');
 }
 
+function tcpStepAvailable() {
+  return config.execution_available && config.scene_ready !== false && !config.jog_active
+    && !jogTimer && !stopPending && !planPending && !executionPending && !gripperPending && freshTcpState();
+}
+
+function readTcpStep(kind) {
+  const translating = kind === 'translate';
+  const input = $(translating ? 'tcpTranslateStep' : 'tcpRotateStep');
+  const value = Number(input.value);
+  const max = translating ? 20 : 10;
+  const units = (translating ? 'mm' : '°') + (config.tcp_jog_available ? '/s' : '');
+  if (!(value >= 1 && value <= max) || input.validity?.badInput) {
+    planStatus(`Enter a value between 1 and ${max} ${units}.`, 'bad');
+    input.focus();
+    return null;
+  }
+  return value;
+}
+
+let tcpHold = null;
+let tcpHoldBarrier = Promise.resolve();
+
+function startTcpHold(event, kind, axis, direction) {
+  if (!config.tcp_jog_available || tcpHold || !tcpStepAvailable()) return;
+  if (event.type === 'keydown' ? (event.repeat || ![' ', 'Enter'].includes(event.key)) : event.button !== 0) return;
+  const speed = readTcpStep(kind);
+  if (speed == null) return;
+  if (event.type === 'keydown') event.preventDefault();
+  else event.currentTarget.setPointerCapture?.(event.pointerId);
+  const hold = {tcp: config.selected_tcp, pending: null, timer: null};
+  tcpHold = hold;
+  invalidatePlan('TCP jogging…');
+  renderGripper();
+  tcpHoldBarrier.then(() => {
+    if (tcpHold !== hold) return;
+    const send = async () => {
+      if (tcpHold !== hold || hold.pending) return;
+      if (!freshTcpState() || config.scene_ready === false || config.selected_tcp !== hold.tcp) {
+        stopTcpHold();
+        return;
+      }
+      const request = post('/api/tcp/jog', {tcp_name: hold.tcp, kind, axis, speed: direction * speed}, true);
+      hold.pending = request;
+      const result = await request;
+      hold.pending = null;
+      if (tcpHold === hold && !result?.ok) {
+        stopTcpHold();
+        planStatus(result?.message || 'TCP jog connection lost.', 'bad');
+      }
+    };
+    hold.timer = setInterval(send, 65);
+    send();
+  });
+}
+
+function stopTcpHold() {
+  const hold = tcpHold;
+  if (!hold) return tcpHoldBarrier;
+  tcpHold = null;
+  clearInterval(hold.timer);
+  tcpHoldBarrier = Promise.resolve(hold.pending).then(() => post('/api/tcp/jog', {stop: true}, true));
+  planStatus('TCP jog stopped.');
+  updatePlanButtons();
+  renderGripper();
+  return tcpHoldBarrier;
+}
+
+async function stepTcp(kind, axis, direction) {
+  if (config.tcp_jog_available || !tcpStepAvailable()) return;
+  const step = readTcpStep(kind);
+  if (step == null) return;
+  invalidatePlan('Planning TCP step…');
+  const revision = planRevision;
+  executionPending = true;
+  updatePlanButtons();
+  renderGripper();
+  try {
+    const result = await post('/api/tcp/step', {tcp_name: config.selected_tcp, kind, axis, step: direction * step}, true);
+    if (revision === planRevision) {
+      planPollAfter = pollSequence;
+      planStatus(result?.message || 'TCP step request failed.', result?.ok ? 'ok' : 'bad');
+    }
+  } finally {
+    executionPending = false;
+    updatePlanButtons();
+    renderGripper();
+  }
+}
+
 function invalidatePlan(message) {
   planRevision++;
   planId = null;
@@ -458,14 +609,97 @@ function invalidatePlan(message) {
 
 async function stopArm() {
   stopPending = true;
-  await stopJog();
+  updatePlanButtons();
+  renderGripper();
+  await Promise.all([stopJog(), stopTcpHold()]);
   invalidatePlan('Stopping…');
   const revision = planRevision;
   const result = await post('/api/stop', {}, true);
   stopPending = false;
+  renderGripper();
   updatePlanButtons();
   if (revision === planRevision)
     planStatus(result?.ok ? 'Stopped.' : (result?.message || 'STOP failed.'), result?.ok ? 'warn' : 'bad');
+}
+
+let gripperPending = false;
+
+function renderGripper() {
+  const gripper = config.gripper;
+  $('gripperCard').hidden = !gripper;
+  if (!gripper) return;
+  $('gripperActual').textContent = gripper.opening_mm == null || !connected
+    ? '–' : gripper.opening_mm.toFixed(1);
+  $('gripperTarget').min = gripper.min_mm;
+  $('gripperTarget').max = gripper.max_mm;
+  for (const id of ['gripperOpen', 'gripperClose', 'gripperMove', 'gripperTarget'])
+    $(id).disabled = !connected || !gripper.ready || gripperPending || stopPending || executionPending || !!tcpHold;
+  const banana = config.banana;
+  $('gripperForcePanel').hidden = !banana;
+  if (banana) {
+    $('graspObjectLabel').textContent = banana.label || 'Banana';
+    $('gripperForceButton').disabled = $('gripperMove').disabled || !banana.ready;
+    $('gripperHoldHint').textContent = banana.hold_force_n == null ? ''
+      : `Closing to an opening holds on two-pad contact with a ${banana.hold_force_n} N limit per jaw.`;
+    const pads = banana.pad_contact;
+    const grip = banana.target_force_n == null ? '' : (banana.grip_ready
+      ? ' · Grip loaded' : pads?.every(Boolean) ? ' · Building grip force' : ' · Seeking both pads');
+    $('gripperPadContact').textContent = !pads ? '' :
+      `Left pad: ${pads[0] ? 'contact' : 'clear'} · Right pad: ${pads[1] ? 'contact' : 'clear'}${grip}`;
+    $('gripperForceSet').textContent = banana.target_force_n?.toFixed(1) ?? '–';
+    $('gripperForceActual').textContent = banana.force_n == null ? '–'
+      : `${banana.force_source === 'motor_estimate' ? '≈' : ''}${banana.force_n.toFixed(1)}`;
+    $('bananaCondition').textContent = banana.error || (banana.placed ? 'Placed on platform' : banana.state
+      ? `${banana.state}${banana.outcome && banana.outcome !== banana.state
+        ? ' · ' + banana.outcome : banana.contact && banana.state === 'whole' ? ' · contact' : ''}` : '–');
+  }
+  const status = $('gripperStatus');
+  if (!connected || !gripper.ready) {
+    status.textContent = 'Waiting for the gripper controller and jaw positions…';
+  } else if (status.textContent.startsWith('Waiting for')) {
+    status.textContent = 'Ready';
+  }
+}
+
+async function setGripForce() {
+  if ($('gripperForceButton').disabled || stopPending) return;
+  const input = $('gripperForceTarget');
+  if (!input.reportValidity() || !Number.isFinite(input.valueAsNumber)) return;
+  const status = $('gripperStatus');
+  gripperPending = true;
+  invalidatePlan('Grip force changed; preview again before executing.');
+  renderGripper();
+  status.textContent = 'Closing and checking both pads…';
+  status.className = 'muted';
+  const result = await post('/api/grip_force', {force_n: input.valueAsNumber}, true);
+  gripperPending = false;
+  status.textContent = result?.message || 'Gripper request failed.';
+  status.className = result?.ok ? 'ok' : 'bad';
+  renderGripper();
+  updatePlanButtons();
+}
+
+async function moveGripper(opening) {
+  if ($('gripperMove').disabled || stopPending) return;
+  const {min_mm, max_mm} = config.gripper;
+  const status = $('gripperStatus');
+  if (!Number.isFinite(opening) || opening < min_mm || opening > max_mm) {
+    status.textContent = `Enter an opening between ${min_mm} and ${max_mm} mm.`;
+    status.className = 'bad';
+    return;
+  }
+  gripperPending = true;
+  $('gripperTarget').value = opening;
+  invalidatePlan('Jaw opening changed; preview again before executing.');
+  renderGripper();
+  status.textContent = 'Moving jaws…';
+  status.className = 'muted';
+  const result = await post('/api/gripper', {opening_mm: opening}, true);
+  gripperPending = false;
+  status.textContent = result?.message || 'Gripper request failed.';
+  status.className = result?.ok ? 'ok' : 'bad';
+  renderGripper();
+  updatePlanButtons();
 }
 
 async function startJog(joint, dir) {
@@ -502,6 +736,10 @@ window.addEventListener('pointerup', stopJog);
 window.addEventListener('pointercancel', stopJog);
 window.addEventListener('blur', stopJog);
 window.addEventListener('keyup', event => { if (event.key === ' ' || event.key === 'Enter') stopJog(); });
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'])
+  window.addEventListener(event, stopTcpHold);
+window.addEventListener('keyup', event => { if (event.key === ' ' || event.key === 'Enter') stopTcpHold(); });
+window.addEventListener('pagehide', stopTcpHold);
 
 function copyCurrentToPlan() {
   planChanged();
@@ -746,10 +984,17 @@ async function poll() {
     connected = true;
     const speedLimitChanged = config.max_jog_speed !== s.config.max_jog_speed;
     config = s.config;
-    $('demoTarget').hidden = !config.demo_target_mm;
+    const label = config.banana?.label || 'banana';
+    const placement = config.banana?.placement_target_mm;
+    $('demoTarget').hidden = !config.demo_target_mm && !placement;
+    $('demoPickup').hidden = !config.demo_target_mm;
+    $('demoPickup').textContent = `Use target above ${label}`;
+    $('demoPlacement').hidden = !placement;
     $('demoTargetHint').textContent = config.scene_ready === false
       ? 'Waiting for Gazebo controllers and the tabletop collision scene…'
-      : `Target above banana in world [mm]: ${(config.demo_target_mm || []).map(v => v.toFixed(1)).join(', ')}. Applies to the selected TCP.`;
+      : config.demo_target_mm
+        ? `Target above ${label} in world [mm]: ${config.demo_target_mm.map(v => v.toFixed(1)).join(', ')}. Applies to the selected TCP.`
+        : 'The platform target assumes the TCP is at the centre of the held cube.';
     latestJoints = s.joints;
     latestJointsAge = s.joints_age;
     latestJointsReceived = Date.now();
@@ -785,11 +1030,17 @@ async function poll() {
       }
     }
     updatePlanButtons();
-    $('tcpTargetFrame').textContent = `Target: ${config.selected_tcp} origin in ${config.reference_frame} [mm].`;
+    $('tcpTargetFrame').textContent = `Target for ${config.selected_tcp} in ${config.reference_frame}.`;
+    $('tcpMoveUnit').textContent = config.tcp_jog_available ? 'Move [mm/s]' : 'Move [mm]';
+    $('tcpRotateUnit').textContent = config.tcp_jog_available ? 'Rotate [°/s]' : 'Rotate [°]';
+    $('tcpMoveHint').textContent = config.tcp_jog_available
+      ? 'Hold an axis button to move. Release to stop. Axes follow the selected TCP.'
+      : 'Each click plans and executes one step. Axes follow the selected TCP.';
     $('controllerTitle').textContent = config.simulation ? 'Simulation' : 'Bridge';
     $('unlock').hidden = !!config.simulation;
     $('endstopsCard').hidden = !!config.simulation;
     $('conn').textContent = 'connected'; $('conn').className = 'ok';
+    renderGripper();
     if (speedLimitChanged) renderJointUnits();
     else renderJointPositions();
     $('age').textContent = s.joints_age == null ? 'no joint_states yet'
@@ -830,6 +1081,7 @@ async function poll() {
     if (sequence < appliedPoll) return;
     appliedPoll = sequence;
     connected = false;
+    renderGripper();
     $('conn').textContent = 'disconnected'; $('conn').className = 'bad';
     stopJog();
     invalidatePlan('Connection lost; reconnect and preview again.');

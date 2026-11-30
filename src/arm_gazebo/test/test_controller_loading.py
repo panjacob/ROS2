@@ -54,9 +54,15 @@ def test_spawner_passes_joint_configuration_to_controller(monkeypatch, tmp_path)
     assert '-topic' not in spawn['arguments']
     source = spawn['arguments'][spawn['arguments'].index('-file') + 1]
     assert Path(source).read_text() == description
-    bridge = next(node for node in nodes if node['package'] == 'ros_gz_bridge')
+    bridge = next(node for node in nodes if node['package'] == 'ros_gz_bridge'
+                  and node.get('remappings') == [('/world/tabletop/clock', '/clock')])
     assert bridge['arguments'] == ['/world/tabletop/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock']
     assert bridge['remappings'] == [('/world/tabletop/clock', '/clock')]
+    fruit_bridge = next(node for node in nodes if node['package'] == 'ros_gz_bridge' and node is not bridge)
+    assert '/world/tabletop/create@ros_gz_interfaces/srv/SpawnEntity' in fruit_bridge['arguments']
+    assert '/model/banana/pose@geometry_msgs/msg/Pose[gz.msgs.Pose' in fruit_bridge['arguments']
+    assert '/model/banana/contact/section_0@ros_gz_interfaces/msg/Contacts[gz.msgs.Contacts' in (
+        fruit_bridge['arguments'])
     image_bridge = next(node for node in nodes if node['package'] == 'ros_gz_image')
     assert image_bridge['arguments'] == [f'/camera_{number}/image_raw' for number in range(1, 4)]
     context.launch_configurations['camera'] = 'false'
@@ -86,3 +92,11 @@ def test_spawner_passes_joint_configuration_to_controller(monkeypatch, tmp_path)
         node, 'gazebo_arm_controller', '/', files, 'command_interfaces') == ['position']
     assert services.get_parameter_from_param_files(
         node, 'gazebo_arm_controller', '/', files, 'state_interfaces') == ['position', 'velocity']
+    gripper = next(c for c in controllers if c['name'] == 'gazebo_gripper_controller')
+    assert services.set_controller_parameters_from_param_files(
+        node, '/controller_manager', 'gazebo_gripper_controller', gripper['param_files'], '/')
+    assert services.get_parameter_from_param_files(
+        node, 'gazebo_gripper_controller', '/', configured['params_file'], 'joints') == [
+            'gripper_left_joint', 'gripper_right_joint']
+    assert services.get_parameter_from_param_files(
+        node, 'gazebo_gripper_controller', '/', configured['params_file'], 'interface_name') == 'effort'

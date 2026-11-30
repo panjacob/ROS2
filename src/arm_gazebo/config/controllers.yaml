@@ -6,6 +6,8 @@ controller_manager:
       type: joint_state_broadcaster/JointStateBroadcaster
     gazebo_arm_controller:
       type: joint_trajectory_controller/JointTrajectoryController
+    gazebo_gripper_controller:
+      type: forward_command_controller/ForwardCommandController
 
 gazebo_arm_controller:
   ros__parameters:
@@ -23,3 +25,8 @@ gazebo_arm_controller:
       joint3: {trajectory: 0.15, goal: 0.01}
       joint4: {trajectory: 0.15, goal: 0.01}
       joint5: {trajectory: 0.15, goal: 0.01}
+
+gazebo_gripper_controller:
+  ros__parameters:
+    joints: [gripper_left_joint, gripper_right_joint]
+    interface_name: effort

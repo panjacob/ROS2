@@ -79,6 +79,7 @@ async function main() {
   assert.equal(element('camera_9'), null);
   assert.match(element('cameraStatus_1').textContent, /Waiting for frames/);
   assert.equal(requests.length, 0);
+  assert.equal(element('gripperCard').hidden, true);
 
   state.config.scene_ready = true;
   state.cameras[0] = {available: true, age_s: 0};
@@ -125,7 +126,23 @@ async function main() {
   assert.equal(element('conn').textContent, 'connected');
   assert.equal(element('jogPlus_joint1').disabled, false);
   assert.equal(requests.length, 0);
-  console.log('PASS: initial empty DOM, delayed ROS state, new rows and HTTP reconnect');
+  state.config.gripper = {ready: true, min_mm: 16, max_mm: 64, opening_mm: 52.1};
+  await run('poll()');
+  assert.equal(element('gripperCard').hidden, false);
+  assert.equal(element('gripperActual').textContent, '52.1');
+  await run('moveGripper(16)');
+  assert.deepEqual(requests.at(-1), {url: '/api/gripper', body: {opening_mm: 16}});
+  await run('moveGripper(65)');
+  assert.equal(requests.length, 1);
+  state.config.banana = {ready: true, state: 'whole', force_n: 4, force_source: 'motor_estimate'};
+  await run('poll()');
+  assert.equal(element('gripperForcePanel').hidden, false);
+  assert.equal(element('gripperForceActual').textContent, '≈4.0');
+  element('gripperForceTarget').reportValidity = () => true;
+  element('gripperForceTarget').valueAsNumber = 7;
+  await run('setGripForce()');
+  assert.deepEqual(requests.at(-1), {url: '/api/grip_force', body: {force_n: 7}});
+  console.log('PASS: initial state, reconnect and Gazebo gripper controls');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

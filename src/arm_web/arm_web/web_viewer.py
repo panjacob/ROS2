@@ -6,6 +6,8 @@ GET  /camera_N.jpg   latest JPEG frame from camera N (numbered from 1)
 GET  /camera_N.mjpg  live MJPEG stream from camera N
 POST /api/jog       {"joint1": deg_per_s, ...}   velocity jog (send repeatedly, ~10 Hz)
 POST /api/goto      {"joint1": deg, ...}         absolute move -> joint_command
+POST /api/gripper   {"opening_mm": 40}           set the Gazebo jaw opening
+POST /api/grip_force {"force_n": 4}              close and maintain the requested force
 POST /api/home      {"joint": "joint1"}          endstop homing of one joint
 POST /api/stop      {}                           abort everything
 POST /api/unlock    {}                           enable the motors and re-arm execution;
@@ -16,6 +18,7 @@ POST /api/tcp/select {"name": "gripper"}
 POST /api/tcp/delete {"name": "gripper"}
 POST /api/plan      {"joint1": deg, ..., "joint5": deg}  plan only, preview in RViz
 POST /api/plan_tcp  {"tcp_name": "gripper", "x_mm": 100, "y_mm": 0, "z_mm": 300}
+POST /api/tcp/step  {"tcp_name": "gripper", "kind": "translate", "axis": "z", "step": 5}
 POST /api/execute   {"plan_id": "..."}      execute previewed plan (simulator or NanoBee bridge)
 """
 
@@ -29,7 +32,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 import rclpy
+from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
+from control_msgs.action import FollowJointTrajectory, GripperCommand
 from geometry_msgs.msg import TransformStamped
 from moveit_msgs.action import ExecuteTrajectory, MoveGroup
 from moveit_msgs.srv import GetPositionFK
@@ -44,11 +49,14 @@ from sensor_msgs.msg import CompressedImage, JointState, Joy
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformBroadcaster, TransformException, TransformListener
+from trajectory_msgs.msg import JointTrajectoryPoint
 
 from arm_web.tcp_registry import (
     TcpRegistry, quaternion_from_rpy_degrees, rpy_degrees_from_quaternion)
-from arm_web.tcp_planning import (PointKinematics, POSITION_TOLERANCE_M,
-                                  selected_tcp, transformed_point, validate_tcp_goal)
+from arm_web.tcp_planning import (POSITION_TOLERANCE_M, TCP_STEP_JOINT_RANGE_RAD,
+                                  PointKinematics, orientation_error,
+                                  quaternion_matrix, selected_tcp, validate_tcp_goal,
+                                  validate_tcp_step)
 from arm_web.joint_planning import (check_plan_start, joint_limits_from_urdf,
                                     validate_joint_goal)
 
@@ -79,6 +87,7 @@ PLAN_ERRORS = {
 
 PLAN_TTL = 120.0
 CAMERA_STALE_S = 2.0
+GRIPPER_JOINTS = ('gripper_left_joint', 'gripper_right_joint')
 
 
 class CameraFrames:
@@ -206,6 +215,7 @@ class WebViewer(Node):
         self.jog_available = bool(
             self.declare_parameter('jog_available', self.direct_motion_available).value)
         self._jog_until = 0.0
+        self._tcp_jog_until = 0.0
         self.require_scene_ready = bool(self.declare_parameter('require_scene_ready', False).value)
         self.scene_ready = not self.require_scene_ready
         self.demo_target_mm = list(self.declare_parameter('demo_target_mm', [0.0, 0.0, 0.0]).value)
@@ -226,6 +236,19 @@ class WebViewer(Node):
         self.store = StateStore()
         urdf = self.declare_parameter('robot_description', '').value
         self.robot_name, self.joint_limits = joint_limits_from_urdf(urdf)
+        self._gripper_pending = False
+        self._gripper_client = None
+        self._force_client = None
+        if self.require_scene_ready and all(name in self.joint_limits for name in GRIPPER_JOINTS):
+            bounds = [self.joint_limits.pop(name) for name in GRIPPER_JOINTS]
+            self._gripper_range = (2000 * max(lo for lo, _ in bounds),
+                                   2000 * min(hi for _, hi in bounds))
+            self._gripper_client = ActionClient(
+                self, FollowJointTrajectory, '/gazebo_gripper_controller/follow_joint_trajectory')
+            self._force_client = ActionClient(self, GripperCommand, f'{bridge_ns}/grip_force')
+            self.create_subscription(String, f'{bridge_ns}/banana_state',
+                                     lambda msg: self.store.update_status('banana_state', msg.data),
+                                     10)
         self._point_kinematics = PointKinematics(urdf, self.joint_limits)
         self._plan_generation = 0
         self._plan_lock = threading.Lock()
@@ -269,6 +292,7 @@ class WebViewer(Node):
                 lambda m, k=key: self.store.update_status(k, m.data), qos)
 
         self._jog_pub = self.create_publisher(JointState, 'jog', 10)
+        self._tcp_jog_pub = self.create_publisher(JointState, 'tcp_jog', 10)
         self._cmd_pub = self.create_publisher(JointState, 'joint_command', 10)
         self._joy_pub = self.create_publisher(Joy, 'joy', 10)
         self._trigger_clients = {
@@ -281,6 +305,7 @@ class WebViewer(Node):
 
     def config(self):
         tcp_config = self.tcps.snapshot()
+        banana = self._banana_state()
         return {
             'home_joints': self.home_joints,
             'endstops': list(self.home_joints),
@@ -289,9 +314,13 @@ class WebViewer(Node):
             'execution_available': True,
             'direct_motion_available': self.direct_motion_available,
             'jog_available': self.jog_available,
+            'tcp_jog_available': self.require_scene_ready and self.jog_available,
             'jog_active': time.monotonic() < self._jog_until,
             'scene_ready': self.scene_ready,
-            'demo_target_mm': self.demo_target_mm if self.require_scene_ready else None,
+            'gripper': self._gripper_state(),
+            'banana': banana,
+            'demo_target_mm': (banana['target_mm'] if banana is not None else
+                               self.demo_target_mm if self.require_scene_ready else None),
             'velocity_scaling': self.velocity_scaling,
             'reference_frame': self.reference_frame,
             'tcp_position_tolerance_mm': POSITION_TOLERANCE_M * 1000,
@@ -301,6 +330,29 @@ class WebViewer(Node):
             'tcp_frame': next(tcp['frame'] for tcp in tcp_config['tcps']
                               if tcp['name'] == tcp_config['selected_tcp']),
             **tcp_config,
+        }
+
+    def _banana_state(self):
+        if not getattr(self, '_force_client', None) or not self._force_client.server_is_ready():
+            return None
+        entry = self.store.snapshot()['status'].get('banana_state')
+        if entry is None or entry['age'] > .6:
+            return {'ready': False, 'target_mm': None}
+        state = json.loads(entry['value'])
+        return {**state, 'ready': state['pose_valid'] and self._gripper_state()['ready']}
+
+    def _gripper_state(self):
+        if not getattr(self, '_gripper_client', None):
+            return None
+        state = self.store.snapshot()
+        positions = [state['joints'].get(name, {}).get('position_rad') for name in GRIPPER_JOINTS]
+        fresh = (state['joints_age'] is not None and state['joints_age'] < 0.5
+                 and all(position is not None and math.isfinite(position) for position in positions))
+        return {
+            'min_mm': self._gripper_range[0],
+            'max_mm': self._gripper_range[1],
+            'opening_mm': sum(positions) * 1000 if fresh else None,
+            'ready': fresh and self.scene_ready and self._gripper_client.server_is_ready(),
         }
 
     def plan_snapshot(self):
@@ -411,6 +463,10 @@ class WebViewer(Node):
         values = {k: max(-limit, min(limit, float(v))) for k, v in values.items()}
         if getattr(self, 'require_scene_ready', False):
             with self._plan_state_lock:
+                if any(values.values()) and time.monotonic() < getattr(self, '_tcp_jog_until', 0.):
+                    return False, 'Release TCP jog before jogging joints.'
+                if any(values.values()) and getattr(self, '_gripper_pending', False):
+                    return False, 'Wait for the gripper to stop before jogging.'
                 if self._execution_pending or self._plan_status['state'] == 'executing':
                     return False, 'Jog is unavailable during planned execution; use STOP first.'
                 if any(values.values()):
@@ -426,6 +482,36 @@ class WebViewer(Node):
         self._jog_pub.publish(self._joint_state(values, 'velocity'))
         return True, 'ok'
 
+    def tcp_jog(self, values):
+        if not self.require_scene_ready or not self.jog_available:
+            return False, 'Continuous TCP jog is available in Gazebo.'
+        with self._plan_state_lock:
+            now = time.monotonic()
+            if values.get('stop') is True:
+                if self._tcp_jog_until:
+                    self._tcp_jog_pub.publish(self._joint_state(dict.fromkeys(self.joint_limits, 0.), 'velocity'))
+                    self._tcp_jog_until = 0.
+                    self._jog_until = max(self._jog_until, now + .15)
+                return True, 'TCP jog stopped.'
+            if (not self.scene_ready or self._gripper_pending or getattr(self, '_stop_pending', False)
+                    or self._execution_pending or self._plan_status['state'] in ('planning', 'executing')
+                    or (now < self._jog_until and now >= self._tcp_jog_until)):
+                return False, 'Wait for the scene and the current motion before using TCP jog.'
+            tcp, axis, kind, speed = validate_tcp_step(values, self.tcps.snapshot(), rate=True)
+            state = self.store.snapshot()
+            current = {name: state['joints'].get(name, {}).get('position_rad') for name in self.joint_limits}
+            if (state['joints_age'] is None or state['joints_age'] > .25
+                    or not all(q is not None and math.isfinite(q) for q in current.values())):
+                return False, 'TCP jog requires fresh joint feedback.'
+            rates = self._point_kinematics.jog_velocity(current, tcp, axis, kind, speed)
+            if now >= self._tcp_jog_until:
+                self._invalidate_plan_locked()
+            self._tcp_jog_until = now + .3
+            self._jog_until = now + .45
+            self._tcp_jog_pub.publish(self._joint_state(
+                {name: math.degrees(rate) for name, rate in rates.items()}, 'velocity'))
+        return True, 'TCP jog requested.'
+
     def goto(self, values):
         if not getattr(self, 'direct_motion_available', True):
             return False, 'Gazebo demo uses previewed plans; direct movement is unavailable.'
@@ -435,13 +521,132 @@ class WebViewer(Node):
         self._cmd_pub.publish(self._joint_state(values, 'position'))
         return True, 'sent'
 
+    def move_gripper(self, opening_mm):
+        if not getattr(self, '_gripper_client', None):
+            return False, 'Gripper is available in Gazebo.'
+        lower, upper = self._gripper_range
+        if (isinstance(opening_mm, bool) or not isinstance(opening_mm, (int, float))
+                or not lower <= opening_mm <= upper):
+            return False, f'Opening must be between {lower:g} and {upper:g} mm.'
+        with self._plan_state_lock:
+            if (self._gripper_pending or getattr(self, '_stop_pending', False)
+                    or self._execution_pending or self._plan_status['state'] in ('planning', 'executing')
+                    or time.monotonic() < self._jog_until):
+                return False, 'Wait for the current command to finish.'
+            if not self._gripper_state()['ready']:
+                return False, 'Wait for the gripper controller and fresh jaw positions.'
+            self._gripper_pending = True
+            self._invalidate_plan_locked()
+            generation = self._plan_generation
+        try:
+            goal = FollowJointTrajectory.Goal()
+            goal.trajectory.joint_names = list(GRIPPER_JOINTS)
+            point = JointTrajectoryPoint(positions=[opening_mm / 2000] * 2)
+            point.time_from_start.sec = 1
+            point.time_from_start.nanosec = 200_000_000
+            goal.trajectory.points = [point]
+            with self._plan_state_lock:
+                if generation != self._plan_generation:
+                    return False, 'Gripper command stopped.'
+                request = self._gripper_client.send_goal_async(goal)
+            handle = self._wait_future(request, 1.0)
+            if handle is None:
+                request.add_done_callback(self._cancel_late_goal)
+                return False, 'Gripper controller did not respond in time.'
+            if not handle.accepted:
+                return False, 'Gripper controller rejected the move.'
+            with self._plan_state_lock:
+                if generation != self._plan_generation:
+                    handle.cancel_goal_async()
+            result = self._wait_future(handle.get_result_async(), 5.0)
+            if result is None:
+                handle.cancel_goal_async()
+                return False, 'Gripper move timed out. Cancellation requested.'
+            if result.status == GoalStatus.STATUS_CANCELED:
+                return False, 'Gripper stopped.'
+            if (result.status != GoalStatus.STATUS_SUCCEEDED
+                    or result.result.error_code != FollowJointTrajectory.Result.SUCCESSFUL):
+                return False, result.result.error_string or 'Gripper could not reach the requested opening.'
+            if result.result.error_string:
+                return True, result.result.error_string
+            actual = self._gripper_state()['opening_mm']
+            return True, 'Jaw motion complete.' if actual is None else f'Jaw opening: {actual:.1f} mm.'
+        except Exception as exc:
+            self.get_logger().error(f'Gripper command failed: {exc}')
+            return False, 'Gripper communication failed; see ROS logs.'
+        finally:
+            with self._plan_state_lock:
+                self._gripper_pending = False
+
+    def grip_force(self, force_n):
+        if (isinstance(force_n, bool) or not isinstance(force_n, (int, float))
+                or not 0 < force_n <= 15):
+            return False, 'Enter a force greater than 0 and at most 15 N.'
+        with self._plan_state_lock:
+            banana = self._banana_state()
+            if not banana or not banana['ready']:
+                return False, 'Wait for the object pose and jaw feedback.'
+            if (self._gripper_pending or getattr(self, '_stop_pending', False)
+                    or self._execution_pending or self._plan_status['state'] in ('planning', 'executing')
+                    or time.monotonic() < self._jog_until):
+                return False, 'Wait for the current command to finish.'
+            self._gripper_pending = True
+            self._invalidate_plan_locked()
+            generation = self._plan_generation
+        try:
+            goal = GripperCommand.Goal()
+            goal.command.max_effort = float(force_n)
+            with self._plan_state_lock:
+                if generation != self._plan_generation:
+                    return False, 'Gripper command stopped.'
+                request = self._force_client.send_goal_async(goal)
+            handle = self._wait_future(request, 1.0)
+            if handle is None:
+                request.add_done_callback(self._cancel_late_goal)
+                return False, 'Gripper did not accept the grip command in time.'
+            if not handle.accepted:
+                return False, 'Gripper rejected the grip command.'
+            response = self._wait_future(handle.get_result_async(), 25.0)
+            if response is None:
+                handle.cancel_goal_async()
+                return False, 'Timed out waiting for grip feedback.'
+            with self._plan_state_lock:
+                if generation != self._plan_generation:
+                    return False, 'Gripper command stopped.'
+            if response.status == GoalStatus.STATUS_SUCCEEDED and response.result.reached_goal:
+                return True, f'Both pads loaded. Holding with a {force_n:g} N limit per jaw.'
+            feedback = self._banana_state() or {}
+            pads = feedback.get('pad_contact') or []
+            if not any(pads):
+                if feedback.get('contact_feed') is False:
+                    return False, 'Gazebo did not report fresh object contacts. Check the contact sensor and bridge.'
+                return False, 'No pad contact. Check jaw height and align the object between the jaws.'
+            if not all(pads):
+                return False, 'Only one pad made contact. Align the object between the jaws.'
+            return False, 'Both pads touched the object, but the grip load did not stabilise.'
+        except Exception as exc:
+            self.get_logger().error(f'Gripper force command failed: {exc}')
+            return False, 'Gripper communication failed; see ROS logs.'
+        finally:
+            with self._plan_state_lock:
+                self._gripper_pending = False
+
+    @staticmethod
+    def _cancel_late_goal(request):
+        if request.exception() is None and request.result().accepted:
+            request.result().cancel_goal_async()
+
     def plan(self, values):
         return self._plan(values, tcp_goal=False)
 
     def plan_tcp(self, values):
         return self._plan(values, tcp_goal=True)
 
-    def _plan(self, values, tcp_goal):
+    def step_tcp(self, values):
+        result = self._plan(values, tcp_goal=True, relative=True)
+        return self.execute(result[2]) if result[0] else result
+
+    def _plan(self, values, tcp_goal, *, relative=False):
         if time.monotonic() < getattr(self, '_jog_until', 0.0):
             return False, 'Release Jog and wait for the arm to stop before planning.'
         if not getattr(self, 'scene_ready', True):
@@ -450,6 +655,12 @@ class WebViewer(Node):
             return False, 'Planning is already in progress.'
         try:
             with self._plan_state_lock:
+                if getattr(self, '_stop_pending', False):
+                    return False, 'Wait for STOP to finish.'
+                if time.monotonic() < getattr(self, '_jog_until', 0.0):
+                    return False, 'Release Jog and wait for the arm to stop before planning.'
+                if getattr(self, '_gripper_pending', False):
+                    return False, 'Wait for the gripper to stop before planning.'
                 if self._execution_pending or self._plan_status['state'] == 'executing':
                     return False, 'Wait for the current execution to finish.'
                 self._plan_generation += 1
@@ -458,7 +669,7 @@ class WebViewer(Node):
                 self._plan_status = {'state': 'planning', 'message': 'Planning…'}
                 self._preview_pub.publish(DisplayTrajectory())
             try:
-                ok, message, record = self._plan_locked(values, tcp_goal, generation)
+                ok, message, record = self._plan_locked(values, tcp_goal, generation, relative)
             except (ValueError, KeyError) as exc:
                 ok, message, record = False, str(exc), None
             with self._plan_state_lock:
@@ -479,40 +690,69 @@ class WebViewer(Node):
         with self._plan_state_lock:
             return generation != self._plan_generation
 
-    def _target_in_root(self, target):
+    def _reference_in_root(self):
         root = self._point_kinematics.root_frame
         if root == self.reference_frame:
-            return target
+            return quaternion_matrix(0., 0., 0., 1.), [0., 0., 0.]
         try:
             tf = self._tf_buffer.lookup_transform(root, self.reference_frame, Time()).transform
         except TransformException as exc:
             raise ValueError(f'Cannot transform target from {self.reference_frame} to {root}.') from exc
         t, r = tf.translation, tf.rotation
-        return transformed_point([t.x, t.y, t.z], [r.x, r.y, r.z, r.w], target).tolist()
+        return quaternion_matrix(r.x, r.y, r.z, r.w), [t.x, t.y, t.z]
 
-    def _plan_locked(self, values, tcp_goal, generation):
-        context = None
-        if tcp_goal:
-            tcp, xyz = validate_tcp_goal(values, self.tcps.snapshot())
-            context = {'tcp': tcp, 'target_m': xyz, 'reference_frame': self.reference_frame,
-                       'target_root_m': self._target_in_root(xyz)}
+    def _tcp_goal(self, values, current, relative, generation):
+        reference_rotation, translation = self._reference_in_root()
+        tool_rotation = target_rotation = rotation_tolerance = None
+        tolerance = POSITION_TOLERANCE_M
+        if relative:
+            tcp, axis, kind, step = validate_tcp_step(values, self.tcps.snapshot())
+            tool_rotation = quaternion_matrix(*quaternion_from_rpy_degrees(tcp['rpy_deg']))
+            root_target, target_rotation = self._point_kinematics.relative_target(
+                current, tcp['xyz_m'], tool_rotation, axis, kind, step)
+            xyz = reference_rotation.T @ (root_target - translation)
+            tolerance = 0.0005 if kind == 'rotate' else min(tolerance, abs(step) * 0.0002)
+            if target_rotation is not None:
+                rotation_tolerance = math.radians(abs(step) / 2)
         else:
+            tcp, xyz = validate_tcp_goal(values, self.tcps.snapshot())
+            root_target = reference_rotation @ xyz + translation
+        context = {'tcp': tcp, 'target_m': xyz, 'reference_frame': self.reference_frame,
+                   'target_root_m': root_target, 'position_tolerance': tolerance}
+        if target_rotation is not None:
+            context.update(rotation=reference_rotation.T @ target_rotation,
+                           tool_to_tcp_rotation=tool_rotation, rotation_tolerance=rotation_tolerance)
+        targets = self._point_kinematics.solve(
+            root_target, tcp['xyz_m'], current, local=relative,
+            target_rotation=target_rotation,
+            tool_to_tcp_rotation=tool_rotation if target_rotation is not None else None,
+            rotation_tolerance=rotation_tolerance,
+            cancelled=lambda: self._planning_cancelled(generation))
+        return context, targets
+
+    def _plan_locked(self, values, tcp_goal, generation, relative):
+        context = None
+        if not tcp_goal:
             targets = [validate_joint_goal(values, self.joint_limits)]
         state = self.store.snapshot()
-        if state['joints_age'] is None or state['joints_age'] > 2.0 or any(
+        banana = self._banana_state()
+        gripper = GRIPPER_JOINTS if getattr(self, '_gripper_client', None) else ()
+        start_names = [*self.joint_limits, *gripper]
+        max_age = 0.5 if relative else 2.0
+        if state['joints_age'] is None or state['joints_age'] > max_age or any(
                 name not in state['joints'] or
                 state['joints'][name]['position_rad'] is None or
                 not math.isfinite(state['joints'][name]['position_rad'])
-                for name in self.joint_limits):
+                for name in start_names):
             return False, 'No fresh joint state. Wait for /joint_states and try again.', None
         if not self._plan_client.wait_for_server(timeout_sec=1.0):
             return False, 'MoveIt planner is unavailable (/move_action).', None
         if tcp_goal:
-            targets = self._point_kinematics.solve(
-                context['target_root_m'], tcp['xyz_m'],
-                {name: state['joints'][name]['position_rad'] for name in self.joint_limits},
-                cancelled=lambda: self._planning_cancelled(generation))
+            current = {name: state['joints'][name]['position_rad'] for name in self.joint_limits}
+            context, targets = self._tcp_goal(values, current, relative, generation)
             if not targets:
+                if relative:
+                    return False, 'This TCP step is out of reach here. Try a smaller step or another axis.', None
                 return False, 'No reachable TCP solution found within joint limits and IK search time.', None
         if self._planning_cancelled(generation):
             return False, 'Planning invalidated by another command.', None
@@ -525,9 +765,16 @@ class WebViewer(Node):
         goal.request.max_velocity_scaling_factor = self.velocity_scaling
         goal.request.max_acceleration_scaling_factor = self.acceleration_scaling
         goal.request.start_state.is_diff = True
-        goal.request.start_state.joint_state.name = list(self.joint_limits)
+        goal.request.start_state.joint_state.name = start_names
         goal.request.start_state.joint_state.position = [
-            state['joints'][name]['position_rad'] for name in self.joint_limits]
+            state['joints'][name]['position_rad'] for name in start_names]
+        if relative:
+            goal.request.allowed_planning_time = 1.0
+            goal.request.path_constraints.joint_constraints = [
+                JointConstraint(joint_name=name, position=position, weight=1.0,
+                                tolerance_above=TCP_STEP_JOINT_RANGE_RAD,
+                                tolerance_below=TCP_STEP_JOINT_RANGE_RAD)
+                for name, position in current.items()]
         # Each Constraints entry is an alternative goal. MoveIt checks joint
         # bounds, robot/world collisions and the entire path to these candidates.
         for target in targets:
@@ -568,6 +815,14 @@ class WebViewer(Node):
         points = result.planned_trajectory.joint_trajectory.points
         if not points:
             return False, 'MoveIt returned an empty trajectory.', None
+        if relative:
+            joint_names = result.planned_trajectory.joint_trajectory.joint_names
+            try:
+                for point in points:
+                    check_plan_start(dict(zip(joint_names, point.positions)), current,
+                                     tolerance_rad=TCP_STEP_JOINT_RANGE_RAD + 0.0001)
+            except ValueError:
+                return False, 'MoveIt returned a path outside the TCP step range.', None
         start_state = result.trajectory_start.joint_state
         start_positions = dict(zip(start_state.name, start_state.position))
         if any(name not in start_positions or not math.isfinite(start_positions[name])
@@ -588,9 +843,13 @@ class WebViewer(Node):
             'created': time.monotonic(),
             'trajectory': result.planned_trajectory,
             'start': {name: start_positions[name] for name in self.joint_limits},
+            'gripper_start': {name: state['joints'][name]['position_rad'] for name in gripper},
+            'banana_start': (banana['state'], banana['target_mm'])
+            if banana and banana.get('pose_valid') else None,
             'duration': seconds,
             'preview': preview,
             'tcp_context': context,
+            'relative': relative,
         }
         return True, (f'Plan ready: {len(points)} points, {seconds:.1f} s. '
                       'Preview in RViz; ready to execute.'), record
@@ -604,7 +863,7 @@ class WebViewer(Node):
                 for name in self.joint_limits):
             return False, 'MoveIt returned an incomplete TCP endpoint.'
         actual = self._point_kinematics.point(positions, context['tcp']['xyz_m'])
-        if math.dist(actual, context['target_root_m']) > POSITION_TOLERANCE_M:
+        if math.dist(actual, context['target_root_m']) > context['position_tolerance']:
             return False, 'Planned TCP endpoint misses the target; plan rejected.'
         # Independently verify against MoveIt's own robot model and reference
         # frame. A model/frame mismatch must never become an executable preview.
@@ -627,11 +886,15 @@ class WebViewer(Node):
         if pose.header.frame_id != context['reference_frame']:
             return False, 'MoveIt FK returned an unexpected reference frame; plan rejected.'
         t, r = pose.pose.position, pose.pose.orientation
-        actual = transformed_point([t.x, t.y, t.z], [r.x, r.y, r.z, r.w],
-                                   context['tcp']['xyz_m'])
+        tool_rotation = quaternion_matrix(r.x, r.y, r.z, r.w)
+        actual = tool_rotation @ context['tcp']['xyz_m'] + [t.x, t.y, t.z]
         error = math.dist(actual, context['target_m'])
-        if not math.isfinite(error) or error > POSITION_TOLERANCE_M:
+        if not math.isfinite(error) or error > context['position_tolerance']:
             return False, 'MoveIt TCP endpoint misses the target; plan rejected.'
+        if 'rotation' in context:
+            actual_rotation = tool_rotation @ context['tool_to_tcp_rotation']
+            if orientation_error(actual_rotation, context['rotation']) > context['rotation_tolerance']:
+                return False, 'MoveIt TCP endpoint misses the target orientation; plan rejected.'
         context['endpoint_error_mm'] = error * 1000
         return True, 'TCP endpoint verified.'
 
@@ -642,6 +905,8 @@ class WebViewer(Node):
             return False, 'Waiting for the Gazebo tabletop collision scene; preview again.'
         plan_id = body.get('plan_id')
         with self._plan_state_lock:
+            if getattr(self, '_stop_pending', False):
+                return False, 'Wait for STOP to finish.'
             record = self._plan_record
             if record is None or record['id'] != plan_id or self._plan_status['state'] != 'ready':
                 return False, 'No matching ready plan. Plan again before executing.'
@@ -660,14 +925,24 @@ class WebViewer(Node):
                 self._plan_status = {'state': 'expired', 'message': 'Plan expired; plan again.'}
                 return False, 'Plan expired; plan again.'
             state = self.store.snapshot()
-            if state['joints_age'] is None or state['joints_age'] > 2.0:
+            max_age = 0.5 if record.get('relative') else 2.0
+            if state['joints_age'] is None or state['joints_age'] > max_age:
                 return False, 'No fresh joint state; plan again.'
             try:
-                check_plan_start(
-                    {name: entry['position_rad'] for name, entry in state['joints'].items()},
-                    record['start'])
+                positions = {name: entry['position_rad'] for name, entry in state['joints'].items()}
+                check_plan_start(positions, record['start'],
+                                 tolerance_rad=0.001 if record.get('relative') else 0.02)
+                check_plan_start(positions, record.get('gripper_start', {}), tolerance_rad=0.001)
             except ValueError as exc:
                 return False, str(exc)
+            banana_start = record.get('banana_start')
+            if banana_start is not None:
+                banana = self._banana_state()
+                target = banana['target_mm'] if banana else None
+                if (not banana or not banana.get('pose_valid') or banana['state'] != banana_start[0]
+                        or (target is None) != (banana_start[1] is None)
+                        or (target is not None and math.dist(target, banana_start[1]) > 5.0)):
+                    return False, 'The object moved or changed shape. Preview again.'
             self._plan_record = None  # single use
             self._execution_pending = True
             self._plan_status = {'state': 'executing', 'message': 'Executing plan…'}
@@ -686,14 +961,18 @@ class WebViewer(Node):
     def _execute_trajectory(self, record):
         if not self._execute_client.wait_for_server(timeout_sec=2.0):
             return False, 'MoveIt execution action is unavailable.'
-        with self._plan_state_lock:
-            if self._plan_status['state'] != 'executing':
-                return False, 'Execution stopped.'
         goal = ExecuteTrajectory.Goal()
         goal.trajectory = record['trajectory']
         try:
-            accepted = self._wait_future(self._execute_client.send_goal_async(goal), 3.0)
-            if accepted is None or not accepted.accepted:
+            with self._plan_state_lock:
+                if self._plan_status['state'] != 'executing':
+                    return False, 'Execution stopped.'
+                request = self._execute_client.send_goal_async(goal)
+            accepted = self._wait_future(request, 3.0)
+            if accepted is None:
+                request.add_done_callback(self._cancel_late_goal)
+                return False, 'MoveIt did not confirm execution in time.'
+            if not accepted.accepted:
                 return False, 'MoveIt rejected trajectory execution.'
             with self._plan_state_lock:
                 self._execution_goal_handle = accepted
@@ -722,14 +1001,20 @@ class WebViewer(Node):
 
     def stop(self):
         with self._plan_state_lock:
+            self._stop_pending = True
+            self._tcp_jog_until = 0.
             self._plan_generation += 1
             self._plan_record = None
             self._plan_status = {'state': 'stopped', 'message': 'Stopped.'}
             handle = self._execution_goal_handle
             self._preview_pub.publish(DisplayTrajectory())
-        if handle is not None:
-            handle.cancel_goal_async()
-        result = self.call('stop')
+        try:
+            if handle is not None:
+                handle.cancel_goal_async()
+            result = self.call('stop')
+        finally:
+            with self._plan_state_lock:
+                self._stop_pending = False
         if getattr(self, 'require_scene_ready', False) and hasattr(self, '_jog_pub'):
             # Release the jog latch after STOP, so the next deliberate press works.
             self._jog_pub.publish(self._joint_state(dict.fromkeys(self.joint_limits, 0.0), 'velocity'))
@@ -863,10 +1148,18 @@ def make_handler(node, page_path):
                 return node.jog(body)
             if path == '/api/goto':
                 return node.goto(body)
+            if path == '/api/gripper':
+                return node.move_gripper(body.get('opening_mm'))
+            if path == '/api/grip_force':
+                return node.grip_force(body.get('force_n'))
             if path == '/api/plan':
                 return node.plan(body)
             if path == '/api/plan_tcp':
                 return node.plan_tcp(body)
+            if path == '/api/tcp/step':
+                return node.step_tcp(body)
+            if path == '/api/tcp/jog':
+                return node.tcp_jog(body)
             if path == '/api/execute':
                 return node.execute(body)
             if path == '/api/joy':

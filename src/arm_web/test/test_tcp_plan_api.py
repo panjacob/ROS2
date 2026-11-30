@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from action_msgs.msg import GoalStatus
+from control_msgs.action import FollowJointTrajectory, GripperCommand
 from geometry_msgs.msg import PoseStamped, TransformStamped
 from moveit_msgs.action import MoveGroup
 from moveit_msgs.msg import MoveItErrorCodes
@@ -15,9 +17,9 @@ from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 from arm_web.joint_planning import joint_limits_from_urdf
-from arm_web.tcp_planning import PointKinematics
-from arm_web.tcp_registry import TcpRegistry
-from arm_web.web_viewer import StateStore, WebViewer
+from arm_web.tcp_planning import PointKinematics, quaternion_matrix
+from arm_web.tcp_registry import TcpRegistry, quaternion_from_rpy_degrees
+from arm_web.web_viewer import GRIPPER_JOINTS, StateStore, WebViewer
 
 
 def future(value):
@@ -49,15 +51,15 @@ class Planner:
         self.requests.append(goal)
         result = MoveGroup.Result()
         result.error_code.val = self.code
-        result.trajectory_start.joint_state = JointState(
-            name=list(self.node.joint_limits), position=[0.]*5)
+        result.trajectory_start.joint_state = goal.request.start_state.joint_state
         trajectory = result.planned_trajectory.joint_trajectory
         trajectory.joint_names = list(self.node.joint_limits)
         positions = {c.joint_name: c.position for c in goal.request.goal_constraints[0].joint_constraints}
         endpoint = JointTrajectoryPoint(positions=[positions[name] for name in trajectory.joint_names])
         endpoint.positions[1] += self.endpoint_shift
         endpoint.time_from_start.sec = 3
-        trajectory.points = [JointTrajectoryPoint(positions=[0.]*5), endpoint]
+        trajectory.points = [JointTrajectoryPoint(
+            positions=list(result.trajectory_start.joint_state.position)[:5]), endpoint]
 
         def finished():
             self.finish_hook()
@@ -74,6 +76,7 @@ class Fk:
         self.node = node
         self.requests = []
         self.shift = 0.
+        self.roll_shift = 0.
         self.available = True
 
     def wait_for_service(self, **_):
@@ -87,7 +90,8 @@ class Fk:
         pitch = shoulder+elbow+wrist
         rotation = multiply(multiply([0., 0., math.sin(yaw/2), math.cos(yaw/2)],
                                      [0., math.sin(pitch/2), 0., math.cos(pitch/2)]),
-                            [0., 0., math.sin(roll/2), math.cos(roll/2)])
+                            [0., 0., math.sin((roll + self.roll_shift)/2),
+                             math.cos((roll + self.roll_shift)/2)])
         pose = PoseStamped()
         pose.header.frame_id = request.header.frame_id
         pose.pose.position.x, pose.pose.position.y, pose.pose.position.z = map(float, xyz)
@@ -132,6 +136,93 @@ def goal(node):
     tcp = next(t for t in node.tcps.snapshot()['tcps'] if t['name'] == node.tcps.snapshot()['selected_tcp'])
     point = node._point_kinematics.point(dict(zip(node.joint_limits, [.3, .4, -.6, .7, 1.])), tcp['xyz_m'])
     return {'tcp_name': tcp['name'], **{f'{axis}_mm': float(value)*1000 for axis, value in zip('xyz', point)}}
+
+
+def test_tcp_step_translates_along_rotated_active_tcp_axis_and_executes(viewer):
+    start = dict(zip(viewer.joint_limits, [.3, .4, -.6, .7, 1.]))
+    viewer.store.update_joints(JointState(name=list(start), position=list(start.values())))
+    state = viewer.tcps.snapshot()
+    tcp = next(t for t in state['tcps'] if t['name'] == 'bent_tool')
+    rotation = quaternion_matrix(*quaternion_from_rpy_degrees([0., math.degrees(.5), math.degrees(.3)]))
+    rotation = rotation @ quaternion_matrix(*quaternion_from_rpy_degrees([0., 0., math.degrees(1.)]))
+    rotation = rotation @ quaternion_matrix(*quaternion_from_rpy_degrees(tcp['rpy_deg']))
+    executed = []
+    viewer._execute_trajectory = lambda record: (executed.append(record) is None, 'Executed')
+    assert viewer.step_tcp({'tcp_name': 'bent_tool', 'kind': 'translate', 'axis': 'y', 'step': -5})[0]
+    record, = executed
+    trajectory = record['trajectory'].joint_trajectory
+    end = dict(zip(trajectory.joint_names, trajectory.points[-1].positions))
+    point = viewer._point_kinematics.point
+    assert point(end, tcp['xyz_m']) - point(start, tcp['xyz_m']) == pytest.approx(
+        -.005 * rotation[:, 1], abs=.0001)
+    assert viewer._plan_record is None
+
+
+def test_tcp_step_rotates_in_place_and_checks_moveit_orientation(viewer):
+    viewer.tcps.select('tool0')
+    values = {'tcp_name': 'tool0', 'kind': 'rotate', 'axis': 'z', 'step': 3}
+    executed = []
+    viewer._execute_trajectory = lambda record: (executed.append(record) is None, 'Executed')
+    assert viewer.step_tcp(values)[0]
+    endpoint = executed[0]['trajectory'].joint_trajectory.points[-1]
+    assert endpoint.positions[0] + endpoint.positions[-1] == pytest.approx(math.radians(3), abs=.002)
+    viewer._fk_client.roll_shift = .1
+    ok, message = viewer.step_tcp(values)
+    assert not ok and 'target orientation' in message
+    assert len(executed) == 1
+
+
+def test_tcp_step_rejects_invalid_or_unreachable_motion(viewer):
+    viewer.tcps.select('tool0')
+    values = {'tcp_name': 'tool0', 'kind': 'rotate', 'axis': 'x', 'step': 3}
+    assert not viewer.step_tcp({**values, 'step': True})[0]
+    assert not viewer.step_tcp({**values, 'step': 11})[0]
+    ok, message = viewer.step_tcp(values)
+    assert not ok and 'out of reach' in message
+    assert not viewer._plan_client.requests
+
+
+def test_gripper_uses_feedback_and_metre_targets_without_changing_the_arm_group(viewer):
+    requests = []
+    viewer.scene_ready = True
+    viewer._jog_until = 0.0
+    viewer._gripper_pending = False
+    viewer._gripper_range = (16.0, 64.0)
+    viewer.store.update_joints(JointState(name=list(GRIPPER_JOINTS), position=[.024, .025]))
+    result = SimpleNamespace(status=GoalStatus.STATUS_SUCCEEDED, result=FollowJointTrajectory.Result())
+    accepted = SimpleNamespace(accepted=True, get_result_async=lambda: future(result))
+    viewer._gripper_client = SimpleNamespace(
+        server_is_ready=lambda: True,
+        send_goal_async=lambda command: (requests.append(command), future(accepted))[1])
+    assert viewer._gripper_state()['opening_mm'] == pytest.approx(49)
+    plan = viewer.plan_tcp(goal(viewer))
+    assert plan[0]
+    assert set(viewer._plan_client.requests[-1].request.start_state.joint_state.name) == {
+        *viewer.joint_limits, *GRIPPER_JOINTS}
+    for invalid in (True, float('nan'), 65, 15, '36'):
+        assert not viewer.move_gripper(invalid)[0]
+    assert viewer.move_gripper(36)[0]
+    assert viewer._plan_record is None
+    trajectory = requests[0].trajectory
+    assert list(trajectory.joint_names) == list(GRIPPER_JOINTS)
+    assert list(trajectory.points[0].positions) == pytest.approx([.018, .018])
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize('loaded', [False, True])
+def test_grip_force_reports_confirmation_only_with_loaded_pads(viewer, loaded):
+    pads = [True, loaded]
+    viewer._banana_state = lambda: {'ready': True, 'pad_contact': pads}
+    viewer._gripper_pending = False
+    viewer._jog_until = 0.
+    result = GripperCommand.Result(reached_goal=loaded, effort=3.8 if loaded else 0.)
+    response = SimpleNamespace(status=GoalStatus.STATUS_SUCCEEDED, result=result)
+    accepted = SimpleNamespace(accepted=True, get_result_async=lambda: future(response))
+    viewer._force_client = SimpleNamespace(send_goal_async=lambda _: future(accepted))
+    ok, message = viewer.grip_force(4.)
+    assert ok == loaded
+    assert ('Both pads loaded' if loaded else 'Only one pad') in message
+    assert not viewer._gripper_pending
 
 
 def test_gazebo_waits_for_scene_before_planning_or_execution(viewer):
@@ -315,7 +406,9 @@ def test_external_reference_frame_is_transformed(viewer):
         calls.append((target, source))
         return transform
     viewer._tf_buffer = SimpleNamespace(lookup_transform=lookup)
-    assert np.allclose(viewer._target_in_root([.2, .3, .4]), [-.2, .4, .4])
+    rotation, translation = viewer._reference_in_root()
+    assert np.allclose(rotation @ [.2, .3, .4] + translation, [-.2, .4, .4])
+    assert np.allclose(rotation, [[0, -1, 0], [1, 0, 0], [0, 0, 1]])
     assert calls == [('world', 'fixture')]
 
 
@@ -362,12 +455,23 @@ def test_stop_blocks_replacement_plan_until_old_execution_finishes(viewer, stop_
 
     def send(request):
         sent.append(request)
-        if stop_phase == 'acceptance':
-            stop_and_try_replacement()
         response = SimpleNamespace(result=SimpleNamespace(error_code=SimpleNamespace(val=MoveItErrorCodes.SUCCESS)))
-        return future(SimpleNamespace(
+        handle = SimpleNamespace(
             accepted=True, cancel_goal_async=lambda: cancelled.append(True),
-            get_result_async=lambda: future(response)))
+            get_result_async=lambda: future(response))
+        if stop_phase != 'acceptance':
+            return future(handle)
+        pending = Future()
+
+        def accept_after_stop():
+            try:
+                stop_and_try_replacement()
+                pending.set_result(handle)
+            except Exception as exc:
+                pending.set_exception(exc)
+
+        threading.Thread(target=accept_after_stop, daemon=True).start()
+        return pending
 
     viewer._execute_client = SimpleNamespace(wait_for_server=wait_for_server, send_goal_async=send)
     assert not viewer.execute(result[2])[0]

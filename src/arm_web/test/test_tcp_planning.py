@@ -35,6 +35,26 @@ def analytic_concept_point(q, offset):
                      height+tilted_z])
 
 
+def test_tcp_jog_velocity_uses_local_axes_and_rotates_in_place(arm):
+    tcp = {'xyz_m': [.02, 0., .06], 'rpy_deg': [0., 0., 90.]}
+    joints = dict(zip(arm.names, [.2, .4, -.7, .5, .3]))
+    rates = arm.jog_velocity(joints, tcp, [1., 0., 0.], 'translate', 5.)
+    _, rotation = arm.pose(joints, tcp['xyz_m'], np.eye(3))
+    point = arm.point(joints, tcp['xyz_m'])
+    delta = .001
+    moved = {name: q + delta * rates[name] for name, q in joints.items()}
+    assert (arm.point(moved, tcp['xyz_m']) - point) / delta == pytest.approx(
+        rotation[:, 1] * .005, abs=.0002)
+
+    joints = dict.fromkeys(arm.names, 0.)
+    tcp['xyz_m'] = [0., 0., .06]
+    rates = arm.jog_velocity(joints, tcp, [0., 0., 1.], 'rotate', 3.)
+    moved = {name: q + delta * rates[name] for name, q in joints.items()}
+    assert arm.point(moved, tcp['xyz_m']) == pytest.approx(arm.point(joints, tcp['xyz_m']), abs=1e-7)
+    assert sum(rates[name] for name in (arm.names[0], arm.names[-1])) == pytest.approx(
+        math.radians(3), abs=.001)
+
+
 @pytest.mark.parametrize('offset', [[0., 0., 0.], [0.04, -0.025, 0.12], [-0.08, 0.1, 0.]])
 def test_actual_urdf_fk_ik_matches_independent_geometry(arm, offset):
     q = [0.3, 0.4, -0.6, 0.7, 1.0]

@@ -27,7 +27,8 @@ from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution, PythonExpression
+from launch.substitutions import (Command, LaunchConfiguration, PathJoinSubstitution,
+                                  PythonExpression, TextSubstitution)
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
@@ -76,8 +77,10 @@ def _launch(context):
     if gazebo:
         from arm_gazebo.scene import add_robot_cameras, approach_target, load_scene
         gazebo_share = get_package_share_directory('arm_gazebo')
+        preset = LaunchConfiguration('scene', default='banana').perform(context)
+        presets = {'banana': 'scene.yaml', 'rubik': 'scene_rubik.yaml'}
         scene_path = (LaunchConfiguration('scene_config').perform(context) or
-                      os.path.join(gazebo_share, 'config', 'scene.yaml'))
+                      os.path.join(gazebo_share, 'config', presets[preset]))
         scene = load_scene(scene_path)
         target = approach_target(scene)
         cameras = scene['cameras'] if cameras_enabled else []
@@ -88,6 +91,8 @@ def _launch(context):
         description_remappings = [('robot_description', description_topic)]
         description = xacro.process_file(xacro_file.perform(context), mappings={
             'gazebo': 'true',
+            'gazebo_flat_guides': str(scene.get('gripper_flat_guides', False)).lower(),
+            'gazebo_flat_pads': str(scene.get('gripper_flat_pads', False)).lower(),
             'gazebo_controllers': os.path.join(gazebo_share, 'config', 'controllers.yaml'),
             'gazebo_robot_description_topic': description_topic,
         }).toxml()
@@ -129,7 +134,8 @@ def _launch(context):
             'arm_concept.urdf.xacro'))
         .robot_description_semantic(
             file_path='config/arm.srdf.xacro',
-            mappings={'robot_name': PythonExpression([
+            mappings={'gazebo': TextSubstitution(text=str(gazebo).lower()),
+                      'robot_name': PythonExpression([
                 "'printed_arm_concept' if '", model,
                 "'.startswith('arm_concept') else 'printed_arm'"])})
         .planning_pipelines(pipelines=['ompl'])
@@ -262,7 +268,9 @@ def generate_launch_description():
         DeclareLaunchArgument('gazebo_ros_domain_id', default_value='42',
                               description='ROS domain used by the Gazebo session'),
         DeclareLaunchArgument('scene_config', default_value='',
-                              description='Gazebo scene YAML; empty uses the tabletop demo'),
+                              description='Gazebo scene YAML overriding the named preset'),
+        DeclareLaunchArgument('scene', default_value='banana', choices=['banana', 'rubik'],
+                              description='Gazebo tabletop scene preset'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('model', default_value='arm_concept.urdf.xacro',
                               description='Xacro model from arm_description/urdf'),

@@ -1,6 +1,7 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="$(arg robot_name)">
   <xacro:arg name="robot_name" default="printed_arm_concept"/>
+  <xacro:arg name="gazebo" default="false"/>
   <group name="arm">
     <chain base_link="base_link" tip_link="tool0"/>
   </group>
@@ -16,4 +17,9 @@
   <disable_collisions link1="link2" link2="link3" reason="Adjacent"/>
   <disable_collisions link1="link3" link2="link4" reason="Adjacent"/>
   <disable_collisions link1="link4" link2="link5" reason="Adjacent"/>
+  <xacro:if value="$(arg gazebo)">
+    <disable_collisions link1="link5" link2="gripper_base" reason="Adjacent"/>
+    <disable_collisions link1="gripper_base" link2="gripper_left_jaw" reason="Adjacent"/>
+    <disable_collisions link1="gripper_base" link2="gripper_right_jaw" reason="Adjacent"/>
+  </xacro:if>
 </robot>

@@ -1,6 +1,8 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="gazebo" default="false"/>
+  <xacro:arg name="gazebo_flat_guides" default="false"/>
+  <xacro:arg name="gazebo_flat_pads" default="false"/>
   <xacro:arg name="gazebo_controllers" default=""/>
   <xacro:arg name="gazebo_robot_description_topic" default="/robot_description"/>
   <xacro:arg name="gazebo_max_velocity" default="2.0943951023931953"/>
@@ -14,12 +16,21 @@
     </xacro:unless>
   </xacro:macro>
   <xacro:if value="$(arg gazebo)">
+    <xacro:include filename="gripper.xacro"/>
+    <xacro:parallel_gripper flat_guides="$(arg gazebo_flat_guides)" flat_pads="$(arg gazebo_flat_pads)"/>
     <ros2_control name="GazeboArm" type="system">
       <hardware><plugin>gz_ros2_control/GazeboSimSystem</plugin></hardware>
-      <xacro:macro name="sim_joint" params="name">
+      <xacro:macro name="sim_joint" params="name initial:=0.0 interface:=position">
         <joint name="${name}">
-          <command_interface name="position"/>
-          <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+          <xacro:if value="${interface == 'effort'}">
+            <!-- The forward controller has no command to write on its first cycle. -->
+            <command_interface name="effort"><param name="initial_value">0.0</param></command_interface>
+            <state_interface name="effort"><param name="initial_value">0.0</param></state_interface>
+          </xacro:if>
+          <xacro:unless value="${interface == 'effort'}">
+            <command_interface name="${interface}"/>
+          </xacro:unless>
+          <state_interface name="position"><param name="initial_value">${initial}</param></state_interface>
           <state_interface name="velocity"/>
         </joint>
       </xacro:macro>
@@ -28,6 +39,8 @@
       <xacro:sim_joint name="joint3"/>
       <xacro:sim_joint name="joint4"/>
       <xacro:sim_joint name="joint5"/>
+      <xacro:sim_joint name="gripper_left_joint" initial="0.026" interface="effort"/>
+      <xacro:sim_joint name="gripper_right_joint" initial="0.026" interface="effort"/>
     </ros2_control>
     <gazebo>
       <plugin filename="libgz_ros2_control-system.so" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
