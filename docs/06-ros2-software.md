@@ -195,10 +195,10 @@ http://localhost:8080 (from Windows too).
   The saved TCP definition does not add a tool collision body to the robot model.
 - **Move relative to TCP** translates along or rotates about the selected TCP's
   local X, Y and Z axes. In Gazebo, hold a direction to jog and release it to stop.
-  MoveIt checks each short segment before it is sent. Speed defaults to 5 mm/s
-  or 3°/s. Other backends use a planned step per click. Some directions are
-  unavailable near joint limits or singularities, or when the five-axis arm
-  cannot rotate about the requested axis in its current pose.
+  MoveIt checks each short segment before it is sent. Speed defaults to 100 mm/s
+  or 40°/s and can be reduced from the panel. Other backends use a planned step
+  per click. Some directions are unavailable near joint limits or singularities,
+  or when the five-axis arm cannot rotate about the requested axis in its current pose.
 - Cameras follow the configured input list and are labelled **Camera 1**, **Camera 2**, and so on. See [USB camera setup](02-dev-environment.md#241-usb-cameras) and [Gazebo camera setup](09-gazebo.md#camera-in-the-web-panel).
 - Gamepad: the browser reads it (Gamepad API, so Windows drivers work – WSL has no gamepad driver)
   and POSTs it to `/api/joy` → `/joy` → `joy_teleop` → `/jog`. Always on when a pad is connected

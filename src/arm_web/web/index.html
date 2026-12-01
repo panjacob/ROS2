@@ -518,7 +518,7 @@ function readTcpStep(kind) {
   const translating = kind === 'translate';
   const input = $(translating ? 'tcpTranslateStep' : 'tcpRotateStep');
   const value = Number(input.value);
-  const max = translating ? 20 : 10;
+  const max = Number(input.max);
   const units = (translating ? 'mm' : '°') + (config.tcp_jog_available ? '/s' : '');
   if (!(value >= 1 && value <= max) || input.validity?.badInput) {
     planStatus(`Enter a value between 1 and ${max} ${units}.`, 'bad');
@@ -530,6 +530,20 @@ function readTcpStep(kind) {
 
 let tcpHold = null;
 let tcpHoldBarrier = Promise.resolve();
+let tcpSpeedMode = false;
+
+function updateTcpSpeedMode() {
+  const continuous = !!config.tcp_jog_available;
+  if (continuous === tcpSpeedMode) return;
+  tcpSpeedMode = continuous;
+  for (const [kind, id, stepMax, stepDefault] of [
+    ['translate', 'tcpTranslateStep', 20, 5], ['rotate', 'tcpRotateStep', 10, 3],
+  ]) {
+    const input = $(id);
+    input.max = continuous ? config.tcp_jog_speeds[kind] : stepMax;
+    input.value = continuous ? config.tcp_jog_speeds[kind] : stepDefault;
+  }
+}
 
 function startTcpHold(event, kind, axis, direction) {
   if (!config.tcp_jog_available || tcpHold || !tcpStepAvailable()) return;
@@ -1029,6 +1043,7 @@ async function poll() {
         planStatus(s.plan?.message || 'No plan yet.', ['failed', 'expired'].includes(state) ? 'bad' : (['executing', 'stopped'].includes(state) ? 'warn' : 'muted'));
       }
     }
+    updateTcpSpeedMode();
     updatePlanButtons();
     $('tcpTargetFrame').textContent = `Target for ${config.selected_tcp} in ${config.reference_frame}.`;
     $('tcpMoveUnit').textContent = config.tcp_jog_available ? 'Move [mm/s]' : 'Move [mm]';

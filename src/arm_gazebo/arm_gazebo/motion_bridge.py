@@ -95,7 +95,7 @@ class MotionBridge:
         if positions is not None:
             self._publish(positions, hold=True)
 
-    def _publish(self, positions, hold=False, start=None):
+    def _publish(self, positions, hold=False, start=None, duration=None):
         trajectory = JointTrajectory(joint_names=self.jog.names)
         if hold:
             trajectory.points = [JointTrajectoryPoint(
@@ -104,7 +104,7 @@ class MotionBridge:
             # Anchor each replacement segment to measured state. Interpolating
             # from the previous desired point can add a step to a jog command.
             target = JointTrajectoryPoint(positions=positions)
-            target.time_from_start.nanosec = int(self.jog.horizon * 1e9)
+            target.time_from_start.nanosec = int((self.jog.horizon if duration is None else duration) * 1e9)
             trajectory.points = [
                 JointTrajectoryPoint(positions=self.jog.positions if start is None else start), target]
         # A zero header timestamp starts the bounded segment on receipt in sim time.
@@ -146,7 +146,12 @@ class MotionBridge:
             return
         start = self.jog.positions
         requests = []
-        for positions in (start, [(a+b)/2 for a, b in zip(start, target)], target):
+        # Preserve the collision sampling spacing used at the previous jog speed.
+        travel = max(abs(a - b) for a, b in zip(start, target))
+        segments = max(2, math.ceil(travel / .021))
+        for index in range(segments + 1):
+            ratio = index / segments
+            positions = [a + (b - a) * ratio for a, b in zip(start, target)]
             request = GetStateValidity.Request(group_name='arm')
             joints = {**self._joint_feedback, **dict(zip(self.jog.names, positions))}
             if not all(map(math.isfinite, joints.values())):
@@ -172,14 +177,28 @@ class MotionBridge:
                 return
             if not valid:
                 self._stop_tcp(blocked=True, message='TCP jog stopped: collision or joint limit')
-            elif (time.monotonic() - now < self.jog.horizon
-                  and max(abs(a-b) for a, b in zip(start, self.jog.positions)) < .01
-                  and self.jog.fresh(time.monotonic())):
-                self._publish(target, start=start)
-                self._report('TCP jogging')
+            elif time.monotonic() - now < self.jog.horizon and self.jog.fresh(time.monotonic()):
+                self._publish_checked_tcp_segment(start, target)
 
         for request in requests:
             request.add_done_callback(checked)
+
+    def _publish_checked_tcp_segment(self, start, target):
+        # While checks run, the previous command can move the arm forward.
+        # Resume on the checked segment and shorten its duration by the same fraction.
+        delta = [b - a for a, b in zip(start, target)]
+        distance_sq = sum(step * step for step in delta)
+        if distance_sq < 1e-12:
+            return
+        current = self.jog.positions
+        progress = max(0., sum((q - a) * step for q, a, step in zip(current, start, delta))
+                       / distance_sq)
+        if progress >= .75:
+            return
+        anchor = [a + progress * step for a, step in zip(start, delta)]
+        if max(abs(q - a) for q, a in zip(current, anchor)) < .01:
+            self._publish(target, start=anchor, duration=self.jog.horizon * (1. - progress))
+            self._report('TCP jogging')
 
     def stop(self):
         self.generation += 1

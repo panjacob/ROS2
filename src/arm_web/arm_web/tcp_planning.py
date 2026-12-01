@@ -19,6 +19,7 @@ IK_TOLERANCE_M = 0.00005
 IK_ORIENTATION_TOLERANCE_RAD = math.radians(0.1)
 ORIENTATION_WEIGHT_M = 0.02
 TCP_STEP_JOINT_RANGE_RAD = math.radians(15)
+TCP_JOG_SPEEDS = {'translate': 100, 'rotate': 40}
 
 
 def selected_tcp(snapshot, name):
@@ -65,7 +66,7 @@ def validate_tcp_step(body, snapshot, *, rate=False):
     axis, kind, value = (body.get(key) for key in ('axis', 'kind', 'speed' if rate else 'step'))
     if axis not in ('x', 'y', 'z') or kind not in ('translate', 'rotate'):
         raise ValueError('Choose a TCP axis and a translation or rotation.')
-    limit = 20 if kind == 'translate' else 10
+    limit = TCP_JOG_SPEEDS[kind] if rate else (20 if kind == 'translate' else 10)
     units = ('mm' if kind == 'translate' else '°') + ('/s' if rate else '')
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= abs(value) <= limit:
         raise ValueError(f'TCP input must be between 1 and {limit} {units}.')
@@ -123,6 +124,7 @@ class PointKinematics:
         self.root_frame = link
         self.names = []
         self.chain = []
+        joint_speeds = []
         for joint in reversed(chain):
             kind, name = joint.get('type'), joint.get('name')
             if kind not in ('fixed', 'revolute', 'prismatic') or joint.find('mimic') is not None:
@@ -139,11 +141,13 @@ class PointKinematics:
                     raise ValueError(f'Point IK joint has no limits: {name}.')
                 index = len(self.names)
                 self.names.append(name)
+                joint_speeds.append(float(joint.find('limit').get('velocity', 'inf')))
             self.chain.append((_origin(joint), kind, axis, index))
         if not self.names or set(self.names) != set(limits):
             raise ValueError('Point IK requires the complete arm chain ending at tool0.')
         self.lower = np.array([limits[name][0] for name in self.names])
         self.upper = np.array([limits[name][1] for name in self.names])
+        self.joint_speeds = np.array(joint_speeds)
         if not np.all(np.isfinite([self.lower, self.upper])) or np.any(self.lower >= self.upper):
             raise ValueError('Point IK requires finite joint limits.')
         self.reach_bound = sum(np.linalg.norm(origin[:3, 3]) for origin, _, _, _ in self.chain)
@@ -182,7 +186,7 @@ class PointKinematics:
             return position + rotation @ axis * (step / 1000), None
         return position, rotation @ _rotation(axis, math.radians(step))
 
-    def jog_velocity(self, joints, tcp, axis, kind, speed):
+    def jog_velocity(self, joints, tcp, axis, kind, speed, *, joint_speed_limit=math.radians(120)):
         positions = np.array([joints[name] for name in self.names])
         transform, axes, origins, kinds = self._frames(positions)
         point = transform[:3, 3] + transform[:3, :3] @ tcp['xyz_m']
@@ -207,7 +211,8 @@ class PointKinematics:
             raise ValueError('This TCP direction is unavailable in the current pose.')
         rates = basis @ rates
         # Scale all joints together to keep the Cartesian direction.
-        scale = min(1., .35 / max(np.max(np.abs(rates)), 1e-12))
+        limits = np.minimum(self.joint_speeds, joint_speed_limit)
+        scale = 1. / max(1., np.max(np.abs(rates) / limits))
         return {name: float(rate * scale) for name, rate in zip(self.names, rates)}
 
     @staticmethod

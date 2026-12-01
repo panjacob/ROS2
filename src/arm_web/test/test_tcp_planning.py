@@ -54,6 +54,10 @@ def test_tcp_jog_velocity_uses_local_axes_and_rotates_in_place(arm):
     assert sum(rates[name] for name in (arm.names[0], arm.names[-1])) == pytest.approx(
         math.radians(3), abs=.001)
 
+    joints[arm.names[1]] = .4
+    rates = arm.jog_velocity(joints, tcp, [0., 0., 1.], 'rotate', 40.)
+    assert rates[arm.names[-1]] == pytest.approx(math.radians(40), abs=.001)
+
 
 @pytest.mark.parametrize('offset', [[0., 0., 0.], [0.04, -0.025, 0.12], [-0.08, 0.1, 0.]])
 def test_actual_urdf_fk_ik_matches_independent_geometry(arm, offset):

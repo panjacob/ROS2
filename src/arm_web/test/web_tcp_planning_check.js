@@ -68,7 +68,9 @@ async function main() {
   assert.equal(element('tcpTargetY').value, '-50');
   assert.equal(element('tcpSteps').disabled, false);
   element('tcpTranslateStep').value = '5';
+  element('tcpTranslateStep').max = '20';
   element('tcpRotateStep').value = '3';
+  element('tcpRotateStep').max = '10';
   await run(`stepTcp('translate', 'z', -1)`);
   assert.deepEqual(requests.at(-1), {url: '/api/tcp/step',
     body: {tcp_name: 'gripper', kind: 'translate', axis: 'z', step: -5}});
@@ -189,11 +191,13 @@ async function main() {
   // Holding a TCP axis sends refreshed velocity requests and release stops the
   // jog without using the global STOP that would also release the gripper.
   pendingFetch = null;
-  run(`config.tcp_jog_available = true; latestJointsReceived = Date.now();
+  run(`config.tcp_jog_available = true; config.tcp_jog_speeds = {translate: 100, rotate: 40};
+    updateTcpSpeedMode(); latestJointsReceived = Date.now();
     startTcpHold({type: 'pointerdown', button: 0, currentTarget: {}}, 'translate', 'z', -1)`);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(requests.at(-1), {url: '/api/tcp/jog',
-    body: {tcp_name: 'gripper', kind: 'translate', axis: 'z', speed: -5}});
+    body: {tcp_name: 'gripper', kind: 'translate', axis: 'z', speed: -100}});
+  assert.equal(element('tcpRotateStep').value, '40');
   const beforeHold = requests.length;
   await interval();
   assert.equal(requests.length, beforeHold + 1);

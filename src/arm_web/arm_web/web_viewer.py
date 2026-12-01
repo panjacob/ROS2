@@ -53,7 +53,7 @@ from trajectory_msgs.msg import JointTrajectoryPoint
 
 from arm_web.tcp_registry import (
     TcpRegistry, quaternion_from_rpy_degrees, rpy_degrees_from_quaternion)
-from arm_web.tcp_planning import (POSITION_TOLERANCE_M, TCP_STEP_JOINT_RANGE_RAD,
+from arm_web.tcp_planning import (POSITION_TOLERANCE_M, TCP_JOG_SPEEDS, TCP_STEP_JOINT_RANGE_RAD,
                                   PointKinematics, orientation_error,
                                   quaternion_matrix, selected_tcp, validate_tcp_goal,
                                   validate_tcp_step)
@@ -315,6 +315,7 @@ class WebViewer(Node):
             'direct_motion_available': self.direct_motion_available,
             'jog_available': self.jog_available,
             'tcp_jog_available': self.require_scene_ready and self.jog_available,
+            'tcp_jog_speeds': TCP_JOG_SPEEDS,
             'jog_active': time.monotonic() < self._jog_until,
             'scene_ready': self.scene_ready,
             'gripper': self._gripper_state(),
@@ -503,7 +504,9 @@ class WebViewer(Node):
             if (state['joints_age'] is None or state['joints_age'] > .25
                     or not all(q is not None and math.isfinite(q) for q in current.values())):
                 return False, 'TCP jog requires fresh joint feedback.'
-            rates = self._point_kinematics.jog_velocity(current, tcp, axis, kind, speed)
+            rates = self._point_kinematics.jog_velocity(
+                current, tcp, axis, kind, speed,
+                joint_speed_limit=math.radians(min(self.max_jog_speed, 120.)))
             if now >= self._tcp_jog_until:
                 self._invalidate_plan_locked()
             self._tcp_jog_until = now + .3

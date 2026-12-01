@@ -134,6 +134,29 @@ def test_tcp_jog_validates_segment_before_sending_and_discards_late_checks(bridg
         assert not bridge.jog.active
 
 
+def test_fast_tcp_jog_samples_the_path_and_resumes_at_checked_progress(bridge):
+    checks = []
+
+    def check(request):
+        pending = Future()
+        checks.append((request, pending))
+        return pending
+
+    bridge._validity = SimpleNamespace(service_is_ready=lambda: True, call_async=check)
+    bridge.jog.last_sim_time = 0.
+    bridge._tcp_jog(JointState(name=['joint2'], velocity=[.8]))
+    bridge._tick()
+    samples = [request.robot_state.joint_state.position[1] for request, _ in checks]
+    assert len(samples) > 3
+    assert max(b - a for a, b in zip(samples, samples[1:])) <= .021
+    bridge.jog.update(bridge.jog.names, [0., .024], 0.)
+    for _, pending in checks:
+        pending.set_result(SimpleNamespace(valid=True))
+    start, end = bridge.published[-1].points
+    assert list(start.positions) == pytest.approx([0., .024])
+    assert end.time_from_start.nanosec == pytest.approx(90_000_000, abs=1)
+
+
 @pytest.mark.parametrize('code,status,outcome', [
     (0, GoalStatus.STATUS_SUCCEEDED, 'succeeded'),
     (-4, GoalStatus.STATUS_ABORTED, 'aborted'),
