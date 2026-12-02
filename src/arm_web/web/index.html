@@ -5,28 +5,28 @@
 <title>NanoBee Arm</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0b0b0c">
+<meta name="theme-color" content="#10151b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 1.5 28.6 8.75v14.5L16 30.5 3.4 23.25V8.75z' fill='%23ffc417'/%3E%3Cellipse cx='16' cy='17' rx='6' ry='8' fill='%23111'/%3E%3Cpath d='M10.4 14h11.2M10 18h12M10.8 22h10.4' stroke='%23ffc417' stroke-width='2'/%3E%3C/svg%3E">
 <style>
   :root {
     color-scheme: dark;
-    --bg: #0b0b0c;
-    --card: rgba(28, 28, 30, .78);
-    --card-solid: #1c1c1e;
-    --raised: rgba(255, 255, 255, .06);
-    --raised-hover: rgba(255, 255, 255, .11);
-    --hairline: rgba(255, 255, 255, .09);
-    --text: #f5f5f7;
-    --text-2: #a1a1a6;
-    --text-3: #6e6e73;
+    --bg: #10151b;
+    --card: #171f28;
+    --card-solid: #1d2732;
+    --raised: #232f3b;
+    --raised-hover: #304050;
+    --hairline: #334252;
+    --text: #edf3fa;
+    --text-2: #abb9c8;
+    --text-3: #94a5b8;
+    --accent: #70dcce;
+    --accent-soft: #1d383d;
     --honey: #ffc417;
-    --honey-2: #ff9f0a;
-    --honey-soft: rgba(255, 196, 23, .14);
     --red: #ff453a;
     --red-soft: rgba(255, 69, 58, .16);
     --green: #30d158;
     --green-soft: rgba(48, 209, 88, .15);
-    --radius: 22px;
+    --radius: 13px;
     --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI", Inter, system-ui, sans-serif;
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   }
@@ -34,124 +34,164 @@
   html { background: var(--bg); }
   body {
     margin: 0; min-height: 100vh; color: var(--text); font: 15px/1.45 var(--font);
-    -webkit-font-smoothing: antialiased; letter-spacing: -.01em;
-    background:
-      radial-gradient(1100px 520px at 12% -8%, rgba(255, 196, 23, .13), transparent 62%),
-      radial-gradient(900px 480px at 100% 0%, rgba(255, 159, 10, .07), transparent 60%),
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97' viewBox='0 0 56 97'%3E%3Cpath d='M28 0 56 16.2v32.4L28 64.8 0 48.6V16.2zM28 64.8V97M0 48.6v48.6M56 48.6v48.6' fill='none' stroke='%23ffc417' stroke-opacity='.045' stroke-width='1'/%3E%3C/svg%3E"),
-      var(--bg);
-    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
   }
-  main { width: 100%; margin: 0 auto; padding: 1.2em 1.25em 3em; }
-  .dashboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.1em; align-items: start; }
-  .dashboard-column { min-width: 0; }
+  [hidden] { display: none !important; }
+  main { width: 100%; margin: 0 auto; padding: 1.2em 1.4em 3em; }
+  .dashboard { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .dashboard[data-split="true"] { grid-template-columns: minmax(0, var(--left-share, 62fr)) 14px minmax(0, var(--right-share, 38fr)); }
+  .dashboard-column { display: grid; min-width: 0; gap: .9rem; }
+  .workspace-panel { display: flex; flex-direction: column; min-width: 0; }
+  .workspace-panel[data-sized="true"] { height: var(--panel-height); }
+  .workspace-panel[data-sized="true"] .panel-content { min-height: 0; overflow: auto; }
+  .panel-header {
+    display: flex; align-items: center; justify-content: space-between; gap: .65rem;
+    flex-wrap: wrap; padding: .8rem 1rem; border-bottom: 1px solid var(--hairline);
+  }
+  .panel-header h2 { margin: 0; font-size: 1.08rem; }
+  .panel-controls { display: flex; align-items: center; gap: .45rem; margin-left: auto; }
+  .panel-controls select, .panel-controls button { font-size: .79rem; }
+  .panel-content { min-width: 0; padding: 1rem; }
+  .panel-content > [role=tabpanel]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .panel-subsection, .recording-controls { border-top: 1px solid var(--hairline); margin-top: 1rem; padding-top: 1rem; }
+  .motion-tabs, .panel-switches { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
+  .motion-tabs { margin-right: auto; padding: .2rem; background: var(--bg); border: 1px solid var(--hairline); border-radius: 9px; }
+  .motion-tabs button, .panel-switches button { font-size: .84rem; padding: .42rem .68rem; }
+  .motion-tabs button { background: transparent; border-color: transparent; color: var(--text-2); }
+  .motion-tabs button[aria-selected="true"], .panel-switches button[aria-pressed="true"], .action-main:not(:disabled) {
+    background: var(--accent-soft); border-color: #3a6e71; color: var(--accent);
+  }
+  .panel-switches button:hover:not(:disabled), .motion-tabs button:hover:not(:disabled), .action-main:hover:not(:disabled) { color: var(--text); }
+  .resize-handle { position: relative; display: grid; place-items: center; touch-action: none; flex: none; }
+  .resize-handle::after { content: ""; background: var(--hairline); border-radius: 2px; }
+  .resize-handle:is(:hover, :focus-visible)::after { background: var(--accent); }
+  .dock-divider { align-self: stretch; cursor: col-resize; }
+  .dock-divider::after { width: 3px; height: 48px; }
+  .panel-grip { margin-top: auto; height: 14px; cursor: row-resize; }
+  .panel-grip::after { width: 40px; height: 3px; }
+  .workspace-empty { margin: 3rem 0; text-align: center; color: var(--text-2); }
   .target-actions { display: flex; justify-content: space-between; gap: 1em; flex-wrap: wrap; }
-  @media (max-width: 1150px) {
-    .dashboard { grid-template-columns: minmax(0, 1fr); }
+  @media (max-width: 960px) {
+    .dashboard[data-split="true"] { grid-template-columns: minmax(0, 1fr); gap: .9rem; }
+    .dock-divider { display: none; }
   }
 
   /* ---------- top bar ---------- */
   .topbar {
     position: sticky; top: 0; z-index: 10;
-    background: rgba(11, 11, 12, .72);
-    backdrop-filter: saturate(180%) blur(22px); -webkit-backdrop-filter: saturate(180%) blur(22px);
+    background: #141c25;
     border-bottom: 1px solid var(--hairline);
   }
-  .topbar-inner { width: 100%; margin: 0 auto; padding: .75em 1.25em; display: flex; gap: .9em 1.2em; align-items: center; flex-wrap: wrap; }
+  .topbar-inner { width: 100%; margin: 0 auto; padding: .7em 1.4em; display: flex; gap: .65em 1.25em; align-items: center; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: .6em; margin-right: auto; }
-  .brand svg { width: 34px; height: 34px; filter: drop-shadow(0 0 10px rgba(255, 196, 23, .35)); }
+  .brand svg { width: 30px; height: 30px; }
   .brand h1 { margin: 0; font-size: 1.22em; font-weight: 700; letter-spacing: -.02em; }
-  .brand h1 span { background: linear-gradient(135deg, var(--honey), var(--honey-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .brand small { display: block; color: var(--text-3); font-size: .72em; font-weight: 500; letter-spacing: .02em; }
+  .brand h1 span { color: var(--accent); }
   .controls { display: flex; gap: .6em; align-items: center; flex-wrap: wrap; }
   .pills { display: flex; gap: .45em; flex-wrap: wrap; width: 100%; }
   .pill {
     display: inline-flex; align-items: center; gap: .45em; max-width: 100%;
-    padding: .28em .8em; border-radius: 999px; font-size: .8em;
-    background: var(--raised); border: 1px solid var(--hairline); color: var(--text-2);
+    padding: .2em .65em; border-radius: 6px; font-size: .78em;
+    background: var(--bg); border: 1px solid var(--hairline); color: var(--text-2);
   }
   .pill b { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 34em; }
   .pill b.ok { color: var(--green); } .pill b.bad { color: var(--red); } .pill b.warn { color: var(--honey); }
   #age { width: 10ch; flex: none; font-variant-numeric: tabular-nums; }
   .pill .label { color: var(--text-3); text-transform: uppercase; font-size: .86em; letter-spacing: .06em; font-weight: 600; }
+  #recordingTop { color: #ff9a94; border-color: #844748; }
 
   /* ---------- cards ---------- */
   .card {
     background: var(--card); border: 1px solid var(--hairline); border-radius: var(--radius);
-    padding: 1.35em 1.5em; margin-bottom: 1.1em;
-    box-shadow: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 18px 40px -24px rgba(0, 0, 0, .9);
-    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .14);
   }
-  h2 { display: flex; align-items: center; gap: .5em; margin: 0 0 .7em; font-size: 1.22em; font-weight: 700; letter-spacing: -.02em; }
-  h2::before {
-    content: ""; width: .82em; height: .94em; flex: none;
-    background: linear-gradient(160deg, var(--honey), var(--honey-2));
-    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-  }
+  h2 { margin: 0 0 .7em; font-size: 1.12em; font-weight: 700; letter-spacing: -.02em; }
   h3 { margin: 0 0 .35em; font-size: 1em; font-weight: 600; }
   p { margin: .5em 0; }
   code { font-family: var(--mono); font-size: .9em; color: var(--honey); }
-  a { color: var(--honey); }
+  a { color: var(--accent); }
 
   /* ---------- buttons & inputs ---------- */
   button {
     font: 500 .95em var(--font); color: var(--text); letter-spacing: -.01em;
-    padding: .5em 1.05em; border-radius: 999px; border: 1px solid var(--hairline);
+    padding: .5em .85em; border-radius: 7px; border: 1px solid var(--hairline);
     background: var(--raised); cursor: pointer; user-select: none; touch-action: none;
     transition: background .15s, transform .08s, box-shadow .15s, opacity .15s;
   }
   button:hover:not(:disabled) { background: var(--raised-hover); }
   button:active:not(:disabled) { transform: scale(.97); }
   button:disabled { cursor: not-allowed; opacity: .38; }
-  button.big { font-size: 1.02em; font-weight: 700; padding: .62em 1.5em; min-width: 8.5em; }
-  button.run-stop { background: linear-gradient(180deg, #ff5f55, var(--red) 60%, #e0352b); color: #fff; border-color: transparent; box-shadow: 0 6px 22px -6px rgba(255, 69, 58, .7); letter-spacing: .04em; }
-  button.run-stop:hover:not(:disabled) { background: linear-gradient(180deg, #ff7066, #ff5248 60%, #ea3a30); }
+  button.big { font-size: .92em; font-weight: 700; padding: .65em 1.1em; min-width: 7em; }
+  button.run-stop { background: #aa312e; color: #fff; border-color: #f16a62; letter-spacing: .04em; }
+  button.run-stop:hover:not(:disabled) { background: #c6403b; }
   button.run-start { background: linear-gradient(180deg, #ffd23f, var(--honey) 55%, #f5b400); color: #1a1300; border-color: transparent; letter-spacing: .04em; animation: glow 1.8s ease-in-out infinite; }
   @keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 196, 23, .55); } 50% { box-shadow: 0 0 0 9px rgba(255, 196, 23, 0); } }
   button.motors-on { color: var(--green); border-color: rgba(48, 209, 88, .35); background: var(--green-soft); }
   button.motors-off { color: var(--red); border-color: rgba(255, 69, 58, .35); background: var(--red-soft); }
   button .led { display: inline-block; width: .55em; height: .55em; margin-right: .5em; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; vertical-align: .08em; }
   button.jog { width: 2.3em; height: 2.3em; padding: 0; font-size: 1.05em; font-weight: 600; }
-  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, textarea:focus-visible, .table-scroll:focus-visible {
-    outline: 3px solid rgba(255, 196, 23, .7); outline-offset: 2px;
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, textarea:focus-visible, .table-scroll:focus-visible, .resize-handle:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
   }
   input, select, textarea {
-    font: inherit; color: var(--text); padding: .42em .65em; border-radius: 10px;
-    background: rgba(255, 255, 255, .06); border: 1px solid var(--hairline);
+    font: inherit; color: var(--text); padding: .42em .65em; border-radius: 7px;
+    background: var(--bg); border: 1px solid var(--hairline);
   }
   input:hover, select:hover, textarea:hover { border-color: rgba(255, 255, 255, .18); }
   input:disabled { opacity: .45; }
   select { padding-right: 1.6em; }
   select option { background: var(--card-solid); }
   input[type=number] { width: 6.4em; font-variant-numeric: tabular-nums; }
-  input[type=range] { accent-color: var(--honey); padding: 0; background: none; border: 0; vertical-align: middle; width: 11em; }
-  .target-input { background: var(--honey-soft); border-color: rgba(255, 196, 23, .3); }
+  input[type=range] { accent-color: var(--accent); padding: 0; background: none; border: 0; vertical-align: middle; width: min(11em, 100%); }
+  .target-input { background: var(--accent-soft); border-color: #3a6e71; width: 6em; }
   label { color: var(--text-2); }
 
   /* ---------- layout helpers ---------- */
   .row { display: flex; gap: .8em 1.2em; align-items: center; flex-wrap: wrap; }
+  .joint-toolbar { gap: .6em 1.2em; }
+  .joint-toolbar label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .45em; }
+  .joint-toolbar .jog-speed { flex-wrap: nowrap; white-space: nowrap; }
+  .joint-toolbar .jog-speed input { width: clamp(4em, 15vw, 11em); }
+  .joint-toolbar label > span { min-width: 3.2em; font-variant-numeric: tabular-nums; }
   .actions { display: flex; gap: .6em; flex-wrap: wrap; padding: .9em 0 .3em; }
   .target-actions .actions { align-items: center; }
   .actions .row-label { color: var(--text-3); font-size: .76em; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; min-width: 3.6em; }
+  .with-help { display: inline-flex; align-items: center; gap: .45rem; }
+  .with-help h3 { margin: 0; }
+  button.help-button {
+    display: inline-grid; place-items: center; flex: none; vertical-align: middle;
+    width: 1.5rem; height: 1.5rem; padding: 0; border-radius: 50%;
+    background: #362d20; border-color: #926b35; color: #ffcf78;
+    font: 700 .86rem var(--font); touch-action: manipulation;
+  }
+  button.help-button:is(:hover, :focus-visible) { background: #503c22; color: #ffe3a9; }
+  #helpTooltip {
+    position: fixed; z-index: 20; width: max-content; max-width: min(23rem, calc(100vw - 24px));
+    padding: .6rem .75rem; border: 1px solid #926b35; border-radius: 8px;
+    background: #24211d; color: var(--text); box-shadow: 0 6px 20px #0008;
+    font-size: .85rem; overflow-wrap: anywhere;
+  }
   .muted { color: var(--text-2); }
   .hint { font-size: .86em; color: var(--text-2); }
   .ok { color: var(--green); } .bad { color: var(--red); } .warn { color: var(--honey); }
-  #msg { min-height: 1.4em; margin: 0 0 .7em; font-size: .9em; padding-left: .2em; }
+  #msg { margin: 0 0 .75em; font-size: .9em; padding-left: .2em; }
+  p[role=status]:empty, .compact-status:empty { margin: 0; }
   details { margin-top: 1.1em; border-top: 1px solid var(--hairline); padding-top: .9em; }
   summary { cursor: pointer; font-weight: 600; width: fit-content; color: var(--text); }
   summary::marker { color: var(--honey); }
 
-  /* ---------- joint table ---------- */
-  .table-scroll { overflow-x: auto; margin: .8em -.4em; border-radius: 14px; }
-  .table-scroll table { min-width: 820px; }
+  /* ---------- readout tables ---------- */
+  .table-scroll { overflow-x: auto; margin: .8em 0; border: 1px solid var(--hairline); border-radius: 9px; }
   table { border-collapse: collapse; width: 100%; }
-  th, td { text-align: left; padding: .55em .7em; border-bottom: 1px solid var(--hairline); vertical-align: middle; }
-  thead th { color: var(--text-3); font-size: .72em; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; border-bottom-color: rgba(255, 255, 255, .14); }
+  th, td { text-align: left; padding: .52em .6em; border-bottom: 1px solid var(--hairline); vertical-align: middle; }
+  thead th { color: var(--text-2); background: var(--bg); font-size: .72em; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
   tbody th { font-weight: 600; }
+  .jog-cell { white-space: nowrap; }
   tbody tr { transition: background .15s; }
   tbody tr:hover { background: rgba(255, 196, 23, .04); }
   tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
-  td.num { font: 600 1.02em var(--font); font-variant-numeric: tabular-nums; text-align: right; }
+  td.num { font: 600 .96em var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+  .tcp-axis { display: inline-block; min-width: 4em; margin-right: .4em; color: var(--text-2); }
   .lamp {
     display: inline-block; min-width: 5.4em; padding: .2em .7em; border-radius: 999px; text-align: center;
     font-size: .76em; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
@@ -161,41 +201,53 @@
   .lamp.off { background: var(--green-soft); color: var(--green); border-color: rgba(48, 209, 88, .25); }
   .lamp.powered { background: var(--green-soft); color: var(--green); border-color: rgba(48, 209, 88, .25); }
   .lamp.unpowered { background: var(--red-soft); color: var(--red); border-color: rgba(255, 69, 58, .3); }
-  .bar { position: relative; width: 220px; height: 8px; margin: 6px 0 4px; border-radius: 999px;
+  .bar { position: relative; width: 100%; min-width: 7rem; height: 6px; margin: 6px 0 4px; border-radius: 999px;
          background: linear-gradient(90deg, rgba(255, 69, 58, .35), rgba(255, 255, 255, .08) 25%, rgba(255, 255, 255, .08) 75%, rgba(255, 69, 58, .35)); }
   .bar .mid { position: absolute; left: 50%; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: rgba(255, 255, 255, .3); }
   .bar .dot { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
-              background: var(--honey); border: 2px solid #1a1300; box-shadow: 0 0 10px rgba(255, 196, 23, .7); transition: left .1s linear; }
+              background: var(--accent); border: 2px solid var(--bg); transition: left .1s linear; }
   .bar .dot.out { background: var(--red); box-shadow: 0 0 10px rgba(255, 69, 58, .8); }
   .bar .dot.none { display: none; }
-  .scale { display: flex; justify-content: space-between; width: 220px; font-size: .7em; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .scale { display: flex; justify-content: space-between; gap: .3em; min-width: max-content; font-size: .68em; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
   /* ---------- cameras ---------- */
-  .cameras { display: flex; flex-wrap: wrap; gap: 1.1em; --preview-height: 200px; }
-  .cameras > div { min-width: 0; max-width: 100%; width: max-content; }
-  .cameras .hint { max-width: 320px; overflow-wrap: anywhere; }
-  img.camera { display: block; height: var(--preview-height); width: auto; border-radius: 16px; background: #000; border: 1px solid var(--hairline); }
-  .tcp-steps { margin: 1em 0 0; padding: .8em; border: 1px solid #dde2e8; border-radius: 6px; }
-  .tcp-steps .row + .row { margin-top: .7em; }
-  .tcp-steps .axis-buttons { display: inline-flex; gap: .25em; }
-  .cameras[hidden], img.camera[hidden] { display: none; }
-  .camera-header { display: flex; flex-wrap: wrap; align-items: center; gap: .8em 1.2em; margin-bottom: .8em; }
-  .camera-header h2 { margin: 0; }
-  .recording-controls { display: flex; flex: 1 1 300px; flex-wrap: wrap; align-items: end; gap: .8em; }
-  .recording-controls label { display: flex; flex: 1 1 200px; flex-direction: column; gap: .3em; }
+  .cameras { display: grid; grid-template-columns: repeat(var(--camera-columns, 1), minmax(0, 1fr)); gap: 12px; --preview-height: 200px; }
+  .cameras > div { min-width: 0; padding: 8px; border: 1px solid var(--hairline); border-radius: 9px; background: var(--bg); }
+  .cameras h3 { font-size: .86rem; }
+  .cameras p { margin: 0 0 .45rem; font-size: .75rem; overflow-wrap: anywhere; }
+  img.camera { display: block; height: var(--preview-height); width: auto; margin: 0 auto; border-radius: 5px; background: #000; border: 1px solid var(--hairline); }
+  .recording-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .55em; }
+  .recording-controls label { display: flex; flex: 1 1 15em; min-width: 0; flex-direction: column; gap: .3em; font-size: .84em; }
+  .recording-controls input { min-width: 0; }
   #recordingStatus { overflow-wrap: anywhere; }
 
   /* ---------- TCP / board config ---------- */
-  .tcp-values { display: flex; gap: .4em 1.4em; flex-wrap: wrap; margin: .35em 0; color: var(--text-2); }
-  .tcp-values b { font: 600 1.2em var(--font); font-variant-numeric: tabular-nums; color: var(--text); letter-spacing: -.02em; }
+  .tcp-controls { min-width: 0; border: 0; padding: 0; margin: 1em 0 0; }
+  .tcp-controls legend { padding: 0; margin-bottom: .5em; font-weight: 650; }
+  .tcp-jog-sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8em; max-width: 36em; }
+  .tcp-jog-sliders label { display: grid; grid-template-columns: auto minmax(0, 1fr) 4.5ch; align-items: center; gap: .35em; }
+  .tcp-jog-sliders input { width: 100%; min-width: 0; margin: 0; }
+  .tcp-jog-value { text-align: right; font-variant-numeric: tabular-nums; }
+  #tcpPoseTable .target-input { width: 6.4em; }
+  .tcp-plan-actions { gap: .35em 1em; }
+  .tcp-plan-actions .actions { padding: .2em 0 .3em; }
+  #tcpPresetMenu {
+    position: fixed; inset: auto; margin: 0; padding: .3em;
+    color: var(--text); background: var(--card-solid);
+    border: 1px solid var(--hairline); border-radius: 8px;
+    box-shadow: 0 6px 20px #0008;
+  }
+  #tcpPresetMenu button { display: block; width: 100%; text-align: left; background: transparent; border-color: transparent; }
+  #tcpPresets:has(+ #tcpPresetMenu:popover-open) { background: var(--raised-hover); }
+  #tcpPresetMenu button:hover:not(:disabled) { background: var(--raised-hover); }
   .tcp-editor { display: flex; gap: .6em; flex-wrap: wrap; align-items: end; margin-top: .6em; }
-  .tcp-editor label { display: flex; flex-direction: column; gap: .3em; font-size: .84em; }
+  .tcp-editor label { display: flex; flex-direction: column; gap: .3em; }
   .tcp-editor input { width: 6.6em; }
   .tcp-editor input#tcpName { width: 10em; }
   #boardConfigText { display: block; width: 100%; margin-top: .7em; padding: .9em 1em; border-radius: 14px; background: rgba(0, 0, 0, .35);
                      font: .88em/1.45 var(--mono); tab-size: 2; white-space: pre; resize: vertical; }
 
-  ::selection { background: rgba(255, 196, 23, .35); }
+  ::selection { background: var(--accent-soft); }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .14); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
   ::-webkit-scrollbar-track { background: transparent; }
@@ -203,10 +255,16 @@
   @media (max-width: 640px) {
     main { padding: .9em .7em 2em; }
     .topbar-inner { padding: .6em .7em; }
-    .card { padding: 1.05em 1em; border-radius: 18px; }
-    .controls { width: 100%; }
-    .controls button { flex: 1 1 auto; }
-    .actions button { flex: 1 1 auto; }
+    .topbar-inner .panel-switches { order: 2; width: 100%; }
+    .pills { order: 3; }
+    .panel-header, .panel-content { padding-left: .7rem; padding-right: .7rem; }
+    .panel-controls { margin-left: 0; }
+    .tcp-jog-sliders label { grid-template-columns: minmax(0, 1fr) auto; gap: .2em .35em; }
+    .tcp-jog-sliders input { grid-column: 1 / -1; grid-row: 2; }
+    #tcpPoseTable :is(th, td) { padding-inline: .25em; }
+    #tcpPoseTable .jog { width: 1.9em; }
+    #tcpPoseTable .target-input { width: 4.9em; padding-inline: .25em; }
+    .tcp-axis { margin-right: .15em; }
   }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -223,9 +281,15 @@
         <ellipse cx="20" cy="22" rx="6" ry="8.5" fill="#16120a"/>
         <path d="M14.4 19.5h11.2M14 23.5h12M15 27.5h10" stroke="#ffc417" stroke-width="2.2"/>
       </svg>
-      <div><h1>NanoBee <span>Arm</span></h1><small>MKS TinyBee control</small></div>
+      <h1>NanoBee <span>Arm</span></h1>
     </div>
+    <nav class="panel-switches" aria-label="Workspace panels">
+      <button id="motionSwitch" aria-controls="motionPanel" aria-pressed="true" onclick="togglePanel('motion')">Motion</button>
+      <button id="camerasSwitch" aria-controls="camerasPanel" aria-pressed="true" onclick="togglePanel('cameras')">Cameras</button>
+      <button id="gamepadSwitch" aria-controls="gamepadPanel" aria-pressed="false" onclick="togglePanel('gamepad')">Gamepad</button>
+    </nav>
     <div class="controls">
+      <button id="recordingTop" onclick="toggleRecording()" hidden>REC · Stop recording</button>
       <button id="runToggle" class="big run-stop" onclick="toggleRun()" title="Stop all motion">STOP</button>
       <button id="motorsToggle" class="big" onclick="toggleMotors()" hidden title="Motor drivers">Motors</button>
     </div>
@@ -242,16 +306,34 @@
 <main>
 <p id="msg" role="status" aria-live="polite"></p>
 
-<div class="dashboard">
-<div class="dashboard-column">
-<section class="card" aria-labelledby="jointsTitle">
-  <h2 id="jointsTitle">Joint targets</h2>
-  <div class="row" style="margin-bottom:.5em">
+<div class="dashboard" id="workspace" data-split="true">
+<div class="dashboard-column" id="leftDock">
+<section class="card workspace-panel" id="motionPanel" aria-labelledby="motionTitle">
+  <header class="panel-header">
+    <h2 id="motionTitle">Motion</h2>
+    <div class="motion-tabs" role="tablist" aria-label="Motion mode" onkeydown="motionTabKey(event)">
+      <button id="jointsTab" role="tab" aria-selected="true" aria-controls="jointsView" onclick="setMotionTab('joints')">Joints</button>
+      <button id="tcpTab" role="tab" aria-selected="false" aria-controls="tcpView" tabindex="-1" onclick="setMotionTab('tcp')">TCP</button>
+    </div>
+    <div class="panel-controls">
+      <select id="motionSide" aria-label="Motion panel side" onchange="dockPanel('motion', this.value)">
+        <option value="left">Left</option><option value="right">Right</option>
+      </select>
+      <button aria-label="Hide Motion" onclick="togglePanel('motion', true)">Hide</button>
+    </div>
+  </header>
+  <div class="panel-content">
+<section id="jointsView" role="tabpanel" aria-labelledby="jointsTab" tabindex="0">
+  <div class="row joint-toolbar">
     <label>Joint units <select id="jointUnits" onchange="setJointUnits(this.value)">
       <option value="deg">Degrees (°)</option><option value="rad">Radians (rad)</option>
     </select></label>
-    <label title="Speed for jog and direct moves, as a percentage of each joint's max_speed in the board's config.yaml">Jog speed <input id="speed" type="range" min="1" max="100" step="1" value="30"
-      oninput="speedChanged()"> <span id="speedLbl">30</span> %</label>
+    <span class="with-help">
+      <label class="jog-speed">Jog speed <input id="speed" type="range" min="1" max="100" step="1" value="30"
+        oninput="speedChanged()"> <span><span id="speedLbl">30</span> %</span></label>
+      <button type="button" class="help-button" aria-label="About jog speed" aria-describedby="jogSpeedHelp">?</button>
+      <span id="jogSpeedHelp" hidden>Jog and direct moves use this percentage of each joint's speed limit.</span>
+    </span>
   </div>
   <div class="table-scroll" role="region" aria-label="Joint targets and manual controls" tabindex="0">
     <table>
@@ -263,7 +345,8 @@
     <div class="actions" role="group" aria-label="RViz plan">
       <span class="row-label">RViz</span>
       <button id="planButton" onclick="planJoints()">Preview plan</button>
-      <button id="executeButton" onclick="executeJoints('joints')" disabled>Execute plan</button>
+      <button id="executeButton" class="action-main" onclick="executeJoints('joints')" disabled>Execute plan</button>
+      <button type="button" class="help-button" aria-label="About joint planning" aria-describedby="executionHint">?</button>
     </div>
     <div class="actions" role="group" aria-label="Raw targets">
       <span class="row-label">Raw</span>
@@ -272,121 +355,113 @@
     </div>
   </div>
   <p id="planStatus" class="muted" role="status" aria-live="polite"></p>
-  <p class="hint" id="executionHint">Planning checks joint limits and collisions. Review the RViz animation before executing.</p>
 </section>
 
-<section class="card" id="boardConfigCard" hidden>
-  <h2>Board settings</h2>
-  <p id="boardConfigStatus" class="muted" role="status" aria-live="polite"></p>
-  <p class="hint">Settings are saved to the board and <code id="boardConfigPath">config.yaml</code>. Wi-Fi changes take effect after a board reboot. Changed joint limits (<code>min_deg</code>/<code>max_deg</code>) reach the planner and this page after relaunching <code>arm.launch.py</code>.</p>
-  <textarea id="boardConfigText" spellcheck="false" rows="24" aria-label="config.yaml contents"
-            oninput="boardConfigEdited()"></textarea>
-  <div class="row" style="margin-top:.8em">
-    <button id="boardConfigSend" onclick="sendBoardConfig()">Send to board</button>
-    <button id="boardConfigReload" onclick="loadBoardConfig(true)">Reload from file</button>
-  </div>
-</section>
-
-<div class="card" id="gripperCard" hidden>
-  <h2>Gripper</h2>
-  <p>Jaw opening <b id="gripperActual">–</b> mm</p>
-  <div class="row actions">
-    <button id="gripperOpen" onclick="moveGripper(config.gripper.max_mm)" disabled>Open</button>
-    <button id="gripperClose" onclick="moveGripper(config.gripper.min_mm)" disabled>Close</button>
-    <label>Target [mm] <input id="gripperTarget" type="number" min="16" max="64" value="52" step="0.5"></label>
-    <button id="gripperMove" onclick="moveGripper($('gripperTarget').valueAsNumber)" disabled>Set opening</button>
-  </div>
-  <div id="gripperForcePanel" hidden>
-    <div class="row actions">
-      <label>Grip force [N] <input id="gripperForceTarget" type="number" min="0.1" max="15" value="4" step="0.1"></label>
-      <button id="gripperForceButton" onclick="setGripForce()" disabled>Grip and hold</button>
-    </div>
-    <p class="hint">
-      Target <b id="gripperForceSet">–</b> N · Load <b id="gripperForceActual">–</b> N ·
-      <span id="graspObjectLabel">Banana</span> <b id="bananaCondition">–</b>
-    </p>
-    <p class="hint" id="gripperPadContact"></p>
-    <p class="hint" id="gripperHoldHint"></p>
-  </div>
-  <p class="muted hint" id="gripperStatus" role="status">Waiting for the gripper controller…</p>
-</div>
-
-<section class="card">
-  <h2>TCP position</h2>
+<section id="tcpView" role="tabpanel" aria-labelledby="tcpTab" tabindex="0" hidden>
   <div class="row">
     <label>Active TCP <select id="tcpSelect" onchange="selectTcp(this.value)"></select></label>
     <span class="hint" id="tcpFrames">world → tool0</span>
     <span class="hint" id="tcpStatus">Waiting for TF</span>
   </div>
-  <div class="tcp-values">
-    <span>X <b id="tcpX">–</b> mm</span>
-    <span>Y <b id="tcpY">–</b> mm</span>
-    <span>Z <b id="tcpZ">–</b> mm</span>
-  </div>
-  <div class="tcp-values">
-    <span>Roll <b id="tcpWorldRoll">–</b>°</span>
-    <span>Pitch <b id="tcpWorldPitch">–</b>°</span>
-    <span>Yaw <b id="tcpWorldYaw">–</b>°</span>
-  </div>
-  <p class="hint" id="tcpTargetFrame">Target in world.</p>
-  <div id="demoTarget" hidden>
-    <p class="hint" id="demoTargetHint"></p>
-    <button id="demoPickup" onclick="useDemoTarget()">Use target above banana</button>
-    <button id="demoPlacement" onclick="useDemoTarget(config.banana?.placement_target_mm)" hidden>Use platform target</button>
-    <p class="hint">Gazebo supports plans and joint Jog. Gamepad and direct target moves are unavailable.</p>
-  </div>
-  <div class="tcp-editor">
-    <label>Target X [mm] <input id="tcpTargetX" type="number" step="any" oninput="tcpTargetChanged()"></label>
-    <label>Target Y [mm] <input id="tcpTargetY" type="number" step="any" oninput="tcpTargetChanged()"></label>
-    <label>Target Z [mm] <input id="tcpTargetZ" type="number" step="any" oninput="tcpTargetChanged()"></label>
-  </div>
-  <p class="hint">Orientation is free; the planned TCP path may not be straight.</p>
-  <div class="actions">
-    <button id="tcpCopyButton" onclick="copyCurrentTcpToPlan()" disabled>Use current TCP position</button>
-    <button id="tcpPlanButton" onclick="planTcp()" disabled>Preview TCP plan</button>
-    <button id="tcpExecuteButton" onclick="executeJoints('tcp')" disabled>Execute TCP plan</button>
-  </div>
-  <p id="tcpExecutionHint" class="hint"></p>
-  <fieldset class="tcp-steps" id="tcpSteps" disabled>
-    <legend>Move relative to TCP</legend>
-    <div class="row">
-      <label><span id="tcpMoveUnit">Move [mm]</span> <input id="tcpTranslateStep" type="number" min="1" max="20" step="any" value="5"></label>
-      <span class="axis-buttons">
-        <button aria-label="Move along negative TCP X" onpointerdown="startTcpHold(event, 'translate', 'x', -1)" onkeydown="startTcpHold(event, 'translate', 'x', -1)" onclick="stepTcp('translate', 'x', -1)">−X</button>
-        <button aria-label="Move along positive TCP X" onpointerdown="startTcpHold(event, 'translate', 'x', 1)" onkeydown="startTcpHold(event, 'translate', 'x', 1)" onclick="stepTcp('translate', 'x', 1)">+X</button>
-      </span>
-      <span class="axis-buttons">
-        <button aria-label="Move along negative TCP Y" onpointerdown="startTcpHold(event, 'translate', 'y', -1)" onkeydown="startTcpHold(event, 'translate', 'y', -1)" onclick="stepTcp('translate', 'y', -1)">−Y</button>
-        <button aria-label="Move along positive TCP Y" onpointerdown="startTcpHold(event, 'translate', 'y', 1)" onkeydown="startTcpHold(event, 'translate', 'y', 1)" onclick="stepTcp('translate', 'y', 1)">+Y</button>
-      </span>
-      <span class="axis-buttons">
-        <button aria-label="Move along negative TCP Z" onpointerdown="startTcpHold(event, 'translate', 'z', -1)" onkeydown="startTcpHold(event, 'translate', 'z', -1)" onclick="stepTcp('translate', 'z', -1)">−Z</button>
-        <button aria-label="Move along positive TCP Z" onpointerdown="startTcpHold(event, 'translate', 'z', 1)" onkeydown="startTcpHold(event, 'translate', 'z', 1)" onclick="stepTcp('translate', 'z', 1)">+Z</button>
-      </span>
+  <fieldset class="tcp-controls" id="tcpSteps" disabled>
+    <legend><span class="with-help">TCP jog
+      <button type="button" class="help-button" aria-label="About relative TCP movement" aria-describedby="tcpMoveHint tcpAxesHelp">?</button>
+    </span></legend>
+    <div class="tcp-jog-sliders">
+      <label><span id="tcpMoveUnit">Move [mm]</span>
+        <input id="tcpTranslateStep" type="range" min="1" max="20" step="0.1" value="5" oninput="updateTcpJogValues()">
+        <span class="tcp-jog-value" id="tcpTranslateValue" aria-hidden="true">5</span>
+      </label>
+      <label><span id="tcpRotateUnit">Rotate [°]</span>
+        <input id="tcpRotateStep" type="range" min="1" max="10" step="0.1" value="3" oninput="updateTcpJogValues()">
+        <span class="tcp-jog-value" id="tcpRotateValue" aria-hidden="true">3</span>
+      </label>
     </div>
-    <div class="row">
-      <label><span id="tcpRotateUnit">Rotate [°]</span> <input id="tcpRotateStep" type="number" min="1" max="10" step="any" value="3"></label>
-      <span class="axis-buttons">
-        <button aria-label="Rotate about TCP X in the negative direction" onpointerdown="startTcpHold(event, 'rotate', 'x', -1)" onkeydown="startTcpHold(event, 'rotate', 'x', -1)" onclick="stepTcp('rotate', 'x', -1)">−X</button>
-        <button aria-label="Rotate about TCP X in the positive direction" onpointerdown="startTcpHold(event, 'rotate', 'x', 1)" onkeydown="startTcpHold(event, 'rotate', 'x', 1)" onclick="stepTcp('rotate', 'x', 1)">+X</button>
-      </span>
-      <span class="axis-buttons">
-        <button aria-label="Rotate about TCP Y in the negative direction" onpointerdown="startTcpHold(event, 'rotate', 'y', -1)" onkeydown="startTcpHold(event, 'rotate', 'y', -1)" onclick="stepTcp('rotate', 'y', -1)">−Y</button>
-        <button aria-label="Rotate about TCP Y in the positive direction" onpointerdown="startTcpHold(event, 'rotate', 'y', 1)" onkeydown="startTcpHold(event, 'rotate', 'y', 1)" onclick="stepTcp('rotate', 'y', 1)">+Y</button>
-      </span>
-      <span class="axis-buttons">
-        <button aria-label="Rotate about TCP Z in the negative direction" onpointerdown="startTcpHold(event, 'rotate', 'z', -1)" onkeydown="startTcpHold(event, 'rotate', 'z', -1)" onclick="stepTcp('rotate', 'z', -1)">−Z</button>
-        <button aria-label="Rotate about TCP Z in the positive direction" onpointerdown="startTcpHold(event, 'rotate', 'z', 1)" onkeydown="startTcpHold(event, 'rotate', 'z', 1)" onclick="stepTcp('rotate', 'z', 1)">+Z</button>
-      </span>
-    </div>
-    <p class="hint" id="tcpMoveHint">Each click plans and executes one step. Axes follow the selected TCP. Rotation keeps the TCP point in place and depends on the arm's current pose.</p>
+    <span id="tcpMoveHint" hidden>Each click plans and executes one step along the selected TCP axes.</span>
+    <span id="tcpAxesHelp" hidden>Jog uses the selected tool's local axes. One jog can change several coordinates in the readout frame.</span>
   </fieldset>
-  <p id="tcpPlanStatus" class="muted" role="status" aria-live="polite">Enter X, Y and Z or choose a relative TCP step.</p>
+  <div class="table-scroll" role="region" aria-label="TCP pose, jog and targets" tabindex="0">
+    <table id="tcpPoseTable">
+      <thead><tr><th scope="col">Axis</th><th scope="col">Readout in <span id="tcpReadoutFrame">world</span></th><th scope="col">Jog in TCP</th><th scope="col">Target in <span id="tcpReferenceFrame">world</span></th></tr></thead>
+      <tbody>
+        <tr>
+          <th scope="row">X [mm]</th><td class="num" id="tcpX">–</td>
+          <td class="jog-cell"><span class="tcp-axis">Move X</span>
+            <button type="button" class="jog" aria-label="Move along negative TCP X" disabled onpointerdown="startTcpHold(event, 'translate', 'x', -1)" onkeydown="startTcpHold(event, 'translate', 'x', -1)" onclick="stepTcp('translate', 'x', -1)">−</button>
+            <button type="button" class="jog" aria-label="Move along positive TCP X" disabled onpointerdown="startTcpHold(event, 'translate', 'x', 1)" onkeydown="startTcpHold(event, 'translate', 'x', 1)" onclick="stepTcp('translate', 'x', 1)">+</button>
+          </td>
+          <td><input class="target-input" id="tcpTargetX" aria-label="Target X [mm]" type="number" step="any" oninput="tcpTargetChanged()"></td>
+        </tr>
+        <tr>
+          <th scope="row">Y [mm]</th><td class="num" id="tcpY">–</td>
+          <td class="jog-cell"><span class="tcp-axis">Move Y</span>
+            <button type="button" class="jog" aria-label="Move along negative TCP Y" disabled onpointerdown="startTcpHold(event, 'translate', 'y', -1)" onkeydown="startTcpHold(event, 'translate', 'y', -1)" onclick="stepTcp('translate', 'y', -1)">−</button>
+            <button type="button" class="jog" aria-label="Move along positive TCP Y" disabled onpointerdown="startTcpHold(event, 'translate', 'y', 1)" onkeydown="startTcpHold(event, 'translate', 'y', 1)" onclick="stepTcp('translate', 'y', 1)">+</button>
+          </td>
+          <td><input class="target-input" id="tcpTargetY" aria-label="Target Y [mm]" type="number" step="any" oninput="tcpTargetChanged()"></td>
+        </tr>
+        <tr>
+          <th scope="row">Z [mm]</th><td class="num" id="tcpZ">–</td>
+          <td class="jog-cell"><span class="tcp-axis">Move Z</span>
+            <button type="button" class="jog" aria-label="Move along negative TCP Z" disabled onpointerdown="startTcpHold(event, 'translate', 'z', -1)" onkeydown="startTcpHold(event, 'translate', 'z', -1)" onclick="stepTcp('translate', 'z', -1)">−</button>
+            <button type="button" class="jog" aria-label="Move along positive TCP Z" disabled onpointerdown="startTcpHold(event, 'translate', 'z', 1)" onkeydown="startTcpHold(event, 'translate', 'z', 1)" onclick="stepTcp('translate', 'z', 1)">+</button>
+          </td>
+          <td><input class="target-input" id="tcpTargetZ" aria-label="Target Z [mm]" type="number" step="any" oninput="tcpTargetChanged()"></td>
+        </tr>
+        <tr>
+          <th scope="row">Roll [°]</th><td class="num" id="tcpWorldRoll">–</td>
+          <td class="jog-cell"><span class="tcp-axis">Rotate X</span>
+            <button type="button" class="jog" aria-label="Rotate about TCP X in the negative direction" disabled onpointerdown="startTcpHold(event, 'rotate', 'x', -1)" onkeydown="startTcpHold(event, 'rotate', 'x', -1)" onclick="stepTcp('rotate', 'x', -1)">−</button>
+            <button type="button" class="jog" aria-label="Rotate about TCP X in the positive direction" disabled onpointerdown="startTcpHold(event, 'rotate', 'x', 1)" onkeydown="startTcpHold(event, 'rotate', 'x', 1)" onclick="stepTcp('rotate', 'x', 1)">+</button>
+          </td>
+          <td></td>
+        </tr>
+        <tr>
+          <th scope="row">Pitch [°]</th><td class="num" id="tcpWorldPitch">–</td>
+          <td class="jog-cell"><span class="tcp-axis">Rotate Y</span>
+            <button type="button" class="jog" aria-label="Rotate about TCP Y in the negative direction" disabled onpointerdown="startTcpHold(event, 'rotate', 'y', -1)" onkeydown="startTcpHold(event, 'rotate', 'y', -1)" onclick="stepTcp('rotate', 'y', -1)">−</button>
+            <button type="button" class="jog" aria-label="Rotate about TCP Y in the positive direction" disabled onpointerdown="startTcpHold(event, 'rotate', 'y', 1)" onkeydown="startTcpHold(event, 'rotate', 'y', 1)" onclick="stepTcp('rotate', 'y', 1)">+</button>
+          </td>
+          <td></td>
+        </tr>
+        <tr>
+          <th scope="row">Yaw [°]</th><td class="num" id="tcpWorldYaw">–</td>
+          <td class="jog-cell"><span class="tcp-axis">Rotate Z</span>
+            <button type="button" class="jog" aria-label="Rotate about TCP Z in the negative direction" disabled onpointerdown="startTcpHold(event, 'rotate', 'z', -1)" onkeydown="startTcpHold(event, 'rotate', 'z', -1)" onclick="stepTcp('rotate', 'z', -1)">−</button>
+            <button type="button" class="jog" aria-label="Rotate about TCP Z in the positive direction" disabled onpointerdown="startTcpHold(event, 'rotate', 'z', 1)" onkeydown="startTcpHold(event, 'rotate', 'z', 1)" onclick="stepTcp('rotate', 'z', 1)">+</button>
+          </td>
+          <td></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <span id="tcpTargetFrame" hidden>Target position in world.</span>
+  <span id="tcpPlanHelp" hidden>The planner can choose the orientation and may take a curved path.</span>
+  <span id="demoTargetHint" hidden></span>
+  <div class="target-actions tcp-plan-actions">
+    <div class="actions" role="group" aria-label="TCP target sources">
+      <button id="tcpCopyButton" onclick="copyCurrentTcpToPlan()" disabled>Use current position</button>
+      <button type="button" id="tcpPresets" popovertarget="tcpPresetMenu" hidden>Presets <span aria-hidden="true">▾</span></button>
+      <div id="tcpPresetMenu" popover onbeforetoggle="positionTcpPresetMenu(event)">
+        <button type="button" id="demoPickup" onclick="useTcpPreset('pickup')" popovertarget="tcpPresetMenu" popovertargetaction="hide" hidden disabled>Above banana</button>
+        <button type="button" id="demoPlacement" onclick="useTcpPreset('platform')" popovertarget="tcpPresetMenu" popovertargetaction="hide" hidden disabled>Platform</button>
+      </div>
+    </div>
+    <div class="actions" role="group" aria-label="RViz TCP plan">
+      <button id="tcpPlanButton" onclick="planTcp()" disabled>Preview plan</button>
+      <button id="tcpExecuteButton" class="action-main" onclick="executeJoints('tcp')" disabled>Execute plan</button>
+      <button type="button" class="help-button" aria-label="About TCP planning" aria-describedby="tcpTargetFrame tcpPlanHelp executionHint demoTargetHint">?</button>
+    </div>
+  </div>
+  <p id="demoTargetStatus" class="warn hint" role="status" hidden>Waiting for Gazebo controllers and collision scene…</p>
+  <p id="tcpPlanStatus" class="muted" role="status" aria-live="polite"></p>
   <details>
     <summary>TCP settings</summary>
     <div class="row" style="margin-top:.8em">
       <button onclick="newTcp()">New TCP</button>
       <button id="tcpDelete" onclick="deleteTcp()">Delete selected</button>
+      <button type="button" class="help-button" aria-label="About TCP settings" aria-describedby="tcpSettingsHelp">?</button>
+      <span id="tcpSettingsHelp" hidden>Offsets and rotation are relative to tool0. Use letters, numbers, underscores or hyphens in TCP names.</span>
     </div>
   <div class="tcp-editor">
     <label>Name <input id="tcpName" oninput="tcpDefinitionChanged()" placeholder="gripper_tip" maxlength="32"></label>
@@ -398,21 +473,68 @@
     <label>Yaw [°] <input id="tcpYaw" oninput="tcpDefinitionChanged()" type="number" step="0.1" value="0"></label>
     <button id="tcpSave" onclick="saveTcp()">Save and select</button>
   </div>
-  <p class="hint">Offsets and rotation are relative to tool0. Names: letters, numbers, _ or -.</p>
   </details>
 </section>
-</div>
 
-<div class="dashboard-column">
-<section class="card">
-  <div class="camera-header">
-    <h2>Cameras</h2>
-    <div class="recording-controls">
-      <label><input id="recordingTask" type="text" maxlength="2048" aria-label="Task description"
-        placeholder="Describe the demonstrated task" oninput="renderRecording()"></label>
-      <button id="recordingToggle" onclick="toggleRecording()" disabled>Record</button>
-    </div>
+<section class="panel-subsection" id="boardConfigCard" hidden>
+  <div class="with-help">
+    <h3>Board settings</h3>
+    <button type="button" class="help-button" aria-label="About board settings" aria-describedby="boardConfigHelp">?</button>
   </div>
+  <p id="boardConfigStatus" class="muted" role="status" aria-live="polite"></p>
+  <span id="boardConfigHelp" hidden>Settings are saved to the board and <code id="boardConfigPath">config.yaml</code>. Wi-Fi changes take effect after a board reboot. Changed joint limits (min_deg and max_deg) reach the planner and this page after relaunching arm.launch.py.</span>
+  <textarea id="boardConfigText" spellcheck="false" rows="24" aria-label="config.yaml contents"
+            oninput="boardConfigEdited()"></textarea>
+  <div class="row" style="margin-top:.8em">
+    <button id="boardConfigSend" onclick="sendBoardConfig()">Send to board</button>
+    <button id="boardConfigReload" onclick="loadBoardConfig(true)">Reload from file</button>
+  </div>
+</section>
+
+<section class="panel-subsection" id="gripperCard" hidden>
+  <h3>Gripper</h3>
+  <p>Jaw opening <b id="gripperActual">–</b> mm</p>
+  <div class="row actions">
+    <button id="gripperOpen" onclick="moveGripper(config.gripper.max_mm)" disabled>Open</button>
+    <button id="gripperClose" onclick="moveGripper(config.gripper.min_mm)" disabled>Close</button>
+    <label>Target [mm] <input id="gripperTarget" type="number" min="16" max="64" value="52" step="0.5"></label>
+    <button id="gripperMove" onclick="moveGripper($('gripperTarget').valueAsNumber)" disabled>Set opening</button>
+  </div>
+  <div id="gripperForcePanel" hidden>
+    <div class="row actions">
+      <label>Grip force [N] <input id="gripperForceTarget" type="number" min="0.1" max="15" value="4" step="0.1"></label>
+      <button id="gripperForceButton" onclick="setGripForce()" disabled>Grip and hold</button>
+      <button type="button" class="help-button" aria-label="About grip and hold" aria-describedby="gripperHoldHint">?</button>
+      <span id="gripperHoldHint" hidden>Grip and hold uses contact on both pads.</span>
+    </div>
+    <p class="hint">
+      Target <b id="gripperForceSet">–</b> N · Load <b id="gripperForceActual">–</b> N ·
+      <span id="graspObjectLabel">Banana</span> <b id="bananaCondition">–</b>
+    </p>
+    <p class="hint compact-status" id="gripperPadContact"></p>
+  </div>
+  <p class="muted hint" id="gripperStatus" role="status">Waiting for the gripper controller…</p>
+</section>
+
+  </div>
+  <div class="resize-handle panel-grip" role="separator" aria-label="Motion panel height" aria-orientation="horizontal"
+    aria-controls="motionPanel" data-resize="motion" tabindex="0"></div>
+</section>
+</div>
+<div class="resize-handle dock-divider" role="separator" aria-label="Left panel width" aria-orientation="vertical"
+  aria-controls="leftDock" data-resize="width" id="dockDivider" tabindex="0"></div>
+<div class="dashboard-column" id="rightDock">
+<section class="card workspace-panel" id="camerasPanel" aria-labelledby="camerasTitle">
+  <header class="panel-header">
+    <h2 id="camerasTitle">Cameras</h2>
+    <div class="panel-controls">
+      <select id="camerasSide" aria-label="Cameras panel side" onchange="dockPanel('cameras', this.value)">
+        <option value="left">Left</option><option value="right" selected>Right</option>
+      </select>
+      <button aria-label="Hide Cameras" onclick="togglePanel('cameras', true)">Hide</button>
+    </div>
+  </header>
+  <div class="panel-content">
   <div id="cameraViews" class="cameras">
     <div>
       <h3>USB camera</h3>
@@ -426,11 +548,32 @@
     </div>
   </div>
   <div id="cameras" class="cameras" hidden></div>
+  <p id="cameraEmpty" class="hint" hidden>No cameras configured.</p>
+  <div class="recording-controls">
+    <label>Task description <input id="recordingTask" type="text" maxlength="2048" oninput="renderRecording()"></label>
+    <span class="with-help">
+      <button id="recordingToggle" onclick="toggleRecording()" disabled>Record</button>
+      <button type="button" class="help-button" aria-label="About recording" aria-describedby="recordingHelp">?</button>
+      <span id="recordingHelp" hidden>Enter a task description. Recording needs at least one live camera and fresh joint positions.</span>
+    </span>
+  </div>
   <p id="recordingStatus" class="hint" role="status">Waiting for recording status.</p>
+  </div>
+  <div class="resize-handle panel-grip" role="separator" aria-label="Cameras panel height" aria-orientation="horizontal"
+    aria-controls="camerasPanel" data-resize="cameras" tabindex="0"></div>
 </section>
 
-<section class="card">
-  <h2>Gamepad</h2>
+<section class="card workspace-panel" id="gamepadPanel" aria-labelledby="gamepadTitle" hidden>
+  <header class="panel-header">
+    <h2 id="gamepadTitle">Gamepad</h2>
+    <div class="panel-controls">
+      <select id="gamepadSide" aria-label="Gamepad panel side" onchange="dockPanel('gamepad', this.value)">
+        <option value="left">Left</option><option value="right" selected>Right</option>
+      </select>
+      <button aria-label="Hide Gamepad" onclick="togglePanel('gamepad', true)">Hide</button>
+    </div>
+  </header>
+  <div class="panel-content">
   <p id="padinfo" class="hint warn" role="status" hidden></p>
   <div id="padSettings">
     <fieldset id="padFields" style="border:0; padding:0; margin:0">
@@ -443,13 +586,283 @@
     <button id="padReload" onclick="reloadPadSettings()" disabled>Discard changes</button>
     <p id="padSettingsStatus" class="hint" role="status"></p>
   </div>
+  </div>
+  <div class="resize-handle panel-grip" role="separator" aria-label="Gamepad panel height" aria-orientation="horizontal"
+    aria-controls="gamepadPanel" data-resize="gamepad" tabindex="0"></div>
 </section>
 </div>
 </div>
+<p id="workspaceEmpty" class="workspace-empty" hidden>Choose a panel from the toolbar to show it here.</p>
 </main>
+<span id="executionHint" hidden>Planning checks joint limits and collisions. Review the RViz animation before executing.</span>
+<div id="helpTooltip" hidden aria-hidden="true"></div>
 
 <script>
 const $ = id => document.getElementById(id);
+const tcpJogButtons = $('tcpPoseTable').querySelectorAll('button.jog');
+
+function initHelp() {
+  const tooltip = $('helpTooltip');
+  let trigger = null;
+  let sources = [];
+  let pinned = false;
+  let leaveTimer;
+  const observer = new MutationObserver(update);
+
+  function update() {
+    const text = sources.map(source => source.textContent.trim()).filter(Boolean).join(' ');
+    if (text === tooltip.textContent && !tooltip.hidden) return;
+    tooltip.textContent = text;
+    tooltip.hidden = !text;
+    if (!text) return;
+    const anchor = trigger.getBoundingClientRect();
+    const {clientWidth, clientHeight} = document.documentElement;
+    const width = tooltip.offsetWidth;
+    const height = tooltip.offsetHeight;
+    const left = Math.max(12, Math.min(clientWidth - width - 12, (anchor.left + anchor.right - width) / 2));
+    const top = anchor.bottom + height + 16 <= clientHeight
+      ? anchor.bottom + 6 : Math.max(6, anchor.top - height - 6);
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+  }
+
+  function close() {
+    clearTimeout(leaveTimer);
+    observer.disconnect();
+    tooltip.hidden = true;
+    trigger = null;
+    pinned = false;
+  }
+
+  function open(button) {
+    clearTimeout(leaveTimer);
+    if (button === trigger) return;
+    observer.disconnect();
+    trigger = button;
+    pinned = false;
+    sources = button.getAttribute('aria-describedby').split(' ').map($);
+    tooltip.hidden = true;
+    update();
+    for (const source of sources) observer.observe(source, {childList: true, characterData: true, subtree: true});
+  }
+
+  function leave() {
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(() => {
+      if (trigger && !pinned && !trigger.matches(':hover, :focus-visible') && !tooltip.matches(':hover')) close();
+    }, 140);
+  }
+
+  document.addEventListener('pointerover', event => {
+    const button = event.target.closest?.('.help-button');
+    if (event.pointerType === 'mouse' && button) open(button);
+  });
+  document.addEventListener('pointerout', event => {
+    if (event.pointerType === 'mouse' && (event.target === trigger || event.target === tooltip)) leave();
+  });
+  document.addEventListener('focusin', event => {
+    if (event.target.matches?.('.help-button:focus-visible')) open(event.target);
+    else if (trigger && event.target !== trigger) close();
+  });
+  document.addEventListener('focusout', event => {
+    if (event.target === trigger) leave();
+  });
+  document.addEventListener('click', event => {
+    const button = event.target.closest?.('.help-button');
+    if (!button || (button === trigger && pinned)) {
+      close();
+      return;
+    }
+    open(button);
+    pinned = true;
+  });
+  document.addEventListener('keydown', event => {
+    if (trigger && event.key === 'Escape') close();
+  });
+  window.addEventListener('resize', close);
+  window.addEventListener('scroll', close, true);
+}
+window.addEventListener('DOMContentLoaded', initHelp);
+
+const workspaceKey = 'nanobee.workspace.v1';
+const panelNames = ['motion', 'cameras', 'gamepad'];
+const motionTabs = ['joints', 'tcp'];
+const dockIds = {left: 'leftDock', right: 'rightDock'};
+const widthRange = [30, 70];
+const heightRange = [220, 1600];
+const clamp = (value, [min, max]) => Math.max(min, Math.min(max, value));
+const workspace = {tab: 'joints', width: null, panels: {
+  motion: {side: 'left', hidden: false, height: null},
+  cameras: {side: 'right', hidden: false, height: null},
+  gamepad: {side: 'right', hidden: true, height: null},
+}};
+
+function saveWorkspace() {
+  try { window.localStorage.setItem(workspaceKey, JSON.stringify(workspace)); } catch {}
+}
+
+function leftDockWidth() {
+  return workspace.width ?? (workspace.panels.motion.side === 'left' ? 62 : 38);
+}
+
+function renderWorkspace() {
+  for (const [index, name] of panelNames.entries()) {
+    const prefs = workspace.panels[name];
+    const panel = $(name + 'Panel');
+    const dock = $(dockIds[prefs.side]);
+    if (panel.parentElement !== dock) {
+      const next = panelNames.slice(index + 1).map(item => $(item + 'Panel'))
+        .find(item => item.parentElement === dock);
+      dock.insertBefore(panel, next || null);
+    }
+    panel.hidden = prefs.hidden;
+    $(name + 'Side').value = prefs.side;
+    $(name + 'Switch').setAttribute('aria-pressed', String(!prefs.hidden));
+    panel.setAttribute('data-sized', String(prefs.height !== null));
+    panel.style.setProperty('--panel-height', prefs.height === null ? '' : prefs.height + 'px');
+  }
+  for (const [side, id] of Object.entries(dockIds)) {
+    $(id).hidden = !panelNames.some(name => {
+      const prefs = workspace.panels[name];
+      return prefs.side === side && !prefs.hidden;
+    });
+  }
+  const split = !$('leftDock').hidden && !$('rightDock').hidden;
+  $('workspace').setAttribute('data-split', String(split));
+  $('dockDivider').hidden = !split;
+  $('workspaceEmpty').hidden = !$('leftDock').hidden || !$('rightDock').hidden;
+  $('workspace').style.setProperty('--left-share', leftDockWidth() + 'fr');
+  $('workspace').style.setProperty('--right-share', (100 - leftDockWidth()) + 'fr');
+  for (const tab of motionTabs) {
+    const active = tab === workspace.tab;
+    $(tab + 'Tab').setAttribute('aria-selected', String(active));
+    $(tab + 'Tab').tabIndex = active ? 0 : -1;
+    $(tab + 'View').hidden = !active;
+  }
+}
+
+function setMotionTab(tab) {
+  if (!motionTabs.includes(tab) || workspace.tab === tab) return;
+  stopJog();
+  stopTcpHold();
+  workspace.tab = tab;
+  renderWorkspace();
+  saveWorkspace();
+}
+
+function motionTabKey(event) {
+  const tab = ['ArrowLeft', 'ArrowRight'].includes(event.key)
+    ? motionTabs.find(name => name !== workspace.tab)
+    : event.key === 'Home' ? 'joints' : event.key === 'End' ? 'tcp' : null;
+  if (!tab) return;
+  event.preventDefault();
+  setMotionTab(tab);
+  $(tab + 'Tab').focus();
+}
+
+function dockPanel(name, side) {
+  const prefs = workspace.panels[name];
+  if (prefs.side === side) return;
+  if (name === 'motion') {
+    stopJog();
+    stopTcpHold();
+  }
+  prefs.side = side;
+  renderWorkspace();
+  $(name + 'Side').focus();
+  saveWorkspace();
+}
+
+function togglePanel(name, fromPanel = false) {
+  const prefs = workspace.panels[name];
+  if (!prefs.hidden && name === 'motion') {
+    stopJog();
+    stopTcpHold();
+  }
+  prefs.hidden = !prefs.hidden;
+  if (prefs.hidden && name === 'cameras') pauseCameraPreviews();
+  renderWorkspace();
+  if (fromPanel) $(name + 'Switch').focus();
+  saveWorkspace();
+}
+
+function separatorValue(handle) {
+  const name = handle.dataset.resize;
+  const range = name === 'width' ? widthRange : heightRange;
+  const current = name === 'width' ? leftDockWidth() : clamp($(name + 'Panel').offsetHeight, range);
+  handle.setAttribute('aria-valuemin', range[0]);
+  handle.setAttribute('aria-valuemax', range[1]);
+  handle.setAttribute('aria-valuenow', current);
+  handle.setAttribute('aria-valuetext', current + (name === 'width' ? '%' : ' pixels'));
+  return current;
+}
+
+function resizeWorkspace(handle, value) {
+  const name = handle.dataset.resize;
+  if (name === 'width') workspace.width = value === null ? null : clamp(Math.round(value), widthRange);
+  else workspace.panels[name].height = value === null ? null : clamp(Math.round(value), heightRange);
+  renderWorkspace();
+  separatorValue(handle);
+}
+
+function initWorkspace() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(workspaceKey));
+    if (motionTabs.includes(saved?.tab)) workspace.tab = saved.tab;
+    if (Number.isFinite(saved?.width)) workspace.width = clamp(saved.width, widthRange);
+    for (const name of panelNames) {
+      const prefs = saved?.panels?.[name];
+      if (['left', 'right'].includes(prefs?.side)) workspace.panels[name].side = prefs.side;
+      if (typeof prefs?.hidden === 'boolean') workspace.panels[name].hidden = prefs.hidden;
+      if (Number.isFinite(prefs?.height)) workspace.panels[name].height = clamp(prefs.height, heightRange);
+    }
+  } catch {}
+  renderWorkspace();
+
+  const grid = $('workspace');
+  for (const handle of grid.querySelectorAll('[data-resize]')) {
+    const width = handle.dataset.resize === 'width';
+    const range = width ? widthRange : heightRange;
+    handle.title = 'Drag or use arrow keys to resize. Double-click or press Enter to reset.';
+    separatorValue(handle);
+    handle.addEventListener('focus', () => separatorValue(handle));
+    let drag;
+    handle.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      event.preventDefault();
+      handle.focus();
+      drag = {value: separatorValue(handle), position: width ? event.clientX : event.clientY};
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener('pointermove', event => {
+      if (!drag || !handle.hasPointerCapture(event.pointerId)) return;
+      const delta = width ? (event.clientX - drag.position) * 100 / grid.clientWidth : event.clientY - drag.position;
+      resizeWorkspace(handle, drag.value + delta);
+    });
+    handle.addEventListener('lostpointercapture', () => {
+      if (!drag) return;
+      drag = null;
+      saveWorkspace();
+    });
+    handle.addEventListener('dblclick', () => {
+      resizeWorkspace(handle, null);
+      saveWorkspace();
+    });
+    handle.addEventListener('keydown', event => {
+      const current = separatorValue(handle);
+      const step = width ? 3 : 32;
+      const decrease = width ? 'ArrowLeft' : 'ArrowUp';
+      const increase = width ? 'ArrowRight' : 'ArrowDown';
+      const values = {[decrease]: current - step, [increase]: current + step, Home: range[0], End: range[1], Enter: null};
+      if (!Object.hasOwn(values, event.key)) return;
+      event.preventDefault();
+      resizeWorkspace(handle, values[event.key]);
+      saveWorkspace();
+    });
+  }
+}
+window.addEventListener('DOMContentLoaded', initWorkspace);
+
 let cameraStates = [];
 let nextCamera = 0;
 let loadingCameraFrame = null;
@@ -461,19 +874,30 @@ const CAMERAS = {
 };
 const cameraStreaming = {};
 
-function sizeCameraPreviews() {
-  const width = $('cameraViews').clientWidth;
+function sizeCameraPreviews(containerId = 'cameraViews') {
+  const container = $(containerId);
+  const width = container.clientWidth;
   if (!width) return;
-  const ratios = ['cam', 'cam2'].map(id => {
+  const ids = containerId === 'cameraViews'
+    ? Object.keys(CAMERAS) : cameraStates.map((_, index) => 'camera_' + (index + 1));
+  if (!ids.length) return;
+  const columns = width >= 390 && ids.length > 1 ? 2 : 1;
+  const ratios = ids.map(id => {
     const img = $(id);
     return img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 4 / 3;
   });
-  const height = Math.min(300, (Math.max(2, width) - 2) / Math.max(...ratios) + 2);
-  $('cameraViews').style.setProperty('--preview-height', height + 'px');
+  const imageWidth = (width - (columns - 1) * 12) / columns - 18;
+  const height = Math.min(300, Math.max(0, imageWidth - 2) / Math.max(...ratios) + 2);
+  container.style.setProperty('--camera-columns', columns);
+  container.style.setProperty('--preview-height', height + 'px');
 }
-if (typeof ResizeObserver !== 'undefined')
-  new ResizeObserver(sizeCameraPreviews).observe($('cameraViews'));
-window.addEventListener('resize', sizeCameraPreviews);
+for (const id of ['cameraViews', 'cameras']) {
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => sizeCameraPreviews(id)).observe($(id));
+}
+window.addEventListener('resize', () => {
+  sizeCameraPreviews();
+  sizeCameraPreviews('cameras');
+});
 
 let recording = null;
 let recordingPending = false;
@@ -487,6 +911,10 @@ function renderRecording() {
   $('recordingToggle').disabled = !connected || recordingPending
     || ['starting', 'stopping'].includes(recording?.state)
     || (!active && (!recording?.ready || !$('recordingTask').value.trim()));
+  $('recordingTop').hidden = !active;
+  $('recordingTop').disabled = $('recordingToggle').disabled;
+  $('recordingTop').textContent = recording?.state === 'starting' ? 'Starting recording…'
+    : recording?.state === 'stopping' ? 'Stopping recording…' : 'REC · Stop recording';
   $('recordingTask').disabled = active || recordingPending;
   const status = $('recordingStatus');
   if (!connected) {
@@ -499,7 +927,7 @@ function renderRecording() {
     ? `${recording.state}: ${(recording.elapsed_s || 0).toFixed(1)} s; ${(recording.cameras || []).join(', ')}.${detail}`
     : recording?.state === 'error' ? `Incomplete episode: ${recording.error}.${detail}`
     : recording?.state === 'completed' ? `Saved episode.${detail}`
-    : recording?.ready ? 'Ready. At least one camera and joint positions are live.'
+    : recording?.ready ? 'Ready'
     : '');
   status.className = 'hint ' + (recordingNotice || recording?.state === 'error' ? 'bad' : active ? 'warn' : 'muted');
 }
@@ -534,7 +962,7 @@ function renderCamera(id, camera) {
     : camera?.age_s == null ? CAMERAS[id].missing
     : `no new frames for ${camera.age_s.toFixed(1)} s`;
   status.className = ok ? 'ok' : 'warn';
-  if (ok && !cameraStreaming[id]) {
+  if (ok && !$('camerasPanel').hidden && !cameraStreaming[id]) {
     cameraStreaming[id] = true;
     $(id).hidden = false;
     $(id).src = CAMERAS[id].stream + '?t=' + Date.now();
@@ -545,8 +973,28 @@ function renderCamera(id, camera) {
   }
 }
 
+function cancelCameraFrame() {
+  if (!loadingCameraFrame) return;
+  loadingCameraFrame.onload = null;
+  loadingCameraFrame.onerror = null;
+  loadingCameraFrame.removeAttribute('src');
+  loadingCameraFrame.hidden = true;
+  loadingCameraFrame = null;
+}
+
+function pauseCameraPreviews() {
+  cancelCameraFrame();
+  for (const id of Object.keys(CAMERAS)) {
+    cameraStreaming[id] = false;
+    $(id).hidden = true;
+    $(id).removeAttribute('src');
+  }
+}
+
 function renderCameras(cameras) {
-  if (cameraStates.length !== cameras.length) {
+  const countChanged = cameraStates.length !== cameras.length;
+  if (countChanged) {
+    cancelCameraFrame();
     nextCamera = 0;
     $('cameras').innerHTML = cameras.map((_, index) => {
       const number = index + 1;
@@ -558,6 +1006,7 @@ function renderCameras(cameras) {
     }).join('');
   }
   cameraStates = cameras;
+  if (countChanged) sizeCameraPreviews('cameras');
   cameras.forEach((camera, index) => {
     const status = $('cameraStatus_' + (index + 1));
     status.textContent = camera.available ? 'Live'
@@ -568,7 +1017,7 @@ function renderCameras(cameras) {
 }
 
 function loadNextCameraFrame() {
-  if (!connected || loadingCameraFrame) return;
+  if (!connected || $('camerasPanel').hidden || loadingCameraFrame) return;
   for (let i = 0; i < cameraStates.length; i++) {
     const index = nextCamera;
     nextCamera = (nextCamera + 1) % cameraStates.length;
@@ -576,9 +1025,12 @@ function loadNextCameraFrame() {
     const number = index + 1;
     const image = $('camera_' + number);
     loadingCameraFrame = image;
+    const width = image.naturalWidth;
+    const height = image.naturalHeight;
     image.onload = () => {
       image.hidden = false;
       loadingCameraFrame = null;
+      if (width !== image.naturalWidth || height !== image.naturalHeight) sizeCameraPreviews('cameras');
     };
     image.onerror = () => {
       image.hidden = true;
@@ -753,7 +1205,12 @@ function updatePlanButtons() {
   $('tcpExecuteButton').disabled = !executable || planKind !== 'tcp' || !freshTcpState();
   $('tcpCopyButton').disabled = !freshTcpState() || planPending || executionPending;
   $('tcpPlanButton').disabled = jogActive || !sceneReady || !freshTcpState() || planPending || executionPending || gripperPending;
-  $('tcpSteps').disabled = !tcpHold && !tcpStepAvailable();
+  const tcpJogDisabled = !tcpHold && !tcpStepAvailable();
+  if ($('tcpSteps').disabled !== tcpJogDisabled) {
+    $('tcpSteps').disabled = tcpJogDisabled;
+    for (const button of tcpJogButtons) button.disabled = tcpJogDisabled;
+  }
+  $('tcpPresets').disabled = executionPending;
   $('planButton').disabled = jogActive || !sceneReady || !connected || planPending || executionPending || gripperPending;
   $('directButton').disabled = stopped || config.direct_motion_available === false || !connected || executionPending || motorsEnabled === false;
   $('directButton').title = stopped ? 'The arm is stopped; press START first'
@@ -775,21 +1232,44 @@ function updatePlanButtons() {
 
 function jogAvailable() { return (config.jog_available ?? config.direct_motion_available) !== false; }
 
-function useDemoTarget(target = config.demo_target_mm) {
+function tcpPresetTarget(preset) {
+  if (config.reference_frame !== 'world') return null;
+  if (preset === 'pickup') return config.demo_target_mm;
+  if (preset === 'platform') return config.banana?.placement_target_mm;
+  return null;
+}
+
+function positionTcpPresetMenu(event) {
+  if (event.newState !== 'open') return;
+  const anchor = $('tcpPresets').getBoundingClientRect();
+  const menu = event.currentTarget;
+  const opensAbove = window.innerHeight - anchor.bottom < 100;
+  menu.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - 200))}px`;
+  menu.style.top = opensAbove ? 'auto' : `${anchor.bottom + 5}px`;
+  menu.style.bottom = opensAbove ? `${window.innerHeight - anchor.top + 5}px` : 'auto';
+}
+
+function useTcpPreset(preset) {
+  const target = tcpPresetTarget(preset);
   if (!target || executionPending) return;
-  for (const [i, axis] of [...'XYZ'].entries()) $('tcpTarget' + axis).value = target[i];
-  tcpTargetChanged();
+  fillTcpTargets(target);
 }
 
 function tcpTargetChanged() {
   invalidatePlan('TCP target changed; preview again before executing.');
 }
 
+function fillTcpTargets(targetMm) {
+  for (const [index, axis] of [...'XYZ'].entries()) {
+    const millimetres = targetMm[index].toFixed(2);
+    $('tcpTarget' + axis).value = millimetres === '-0.00' ? '0.00' : millimetres;
+  }
+  tcpTargetChanged();
+}
+
 function copyCurrentTcpToPlan() {
   if (!freshTcpState() || planPending || executionPending) return;
-  tcpTargetChanged();
-  for (const axis of ['x', 'y', 'z'])
-    $('tcpTarget' + axis.toUpperCase()).value = String(latestTcp.position_m[axis] * 1000);
+  fillTcpTargets(['x', 'y', 'z'].map(axis => latestTcp.position_m[axis] * 1000));
   planStatus('Current TCP position copied. Adjust X/Y/Z, then preview a TCP plan.');
 }
 
@@ -838,6 +1318,11 @@ let tcpHold = null;
 let tcpHoldBarrier = Promise.resolve();
 let tcpSpeedMode = false;
 
+function updateTcpJogValues() {
+  $('tcpTranslateValue').textContent = $('tcpTranslateStep').value;
+  $('tcpRotateValue').textContent = $('tcpRotateStep').value;
+}
+
 function updateTcpSpeedMode() {
   const continuous = !!config.tcp_jog_available;
   if (continuous === tcpSpeedMode) return;
@@ -849,6 +1334,7 @@ function updateTcpSpeedMode() {
     input.max = continuous ? config.tcp_jog_speeds[kind] : stepMax;
     input.value = continuous ? config.tcp_jog_speeds[kind] : stepDefault;
   }
+  updateTcpJogValues();
 }
 
 function startTcpHold(event, kind, axis, direction) {
@@ -994,8 +1480,9 @@ function renderGripper() {
   if (banana) {
     $('graspObjectLabel').textContent = banana.label || 'Banana';
     $('gripperForceButton').disabled = $('gripperMove').disabled || !banana.ready;
-    $('gripperHoldHint').textContent = banana.hold_force_n == null ? ''
-      : `Closing to an opening holds on two-pad contact with a ${banana.hold_force_n} N limit per jaw.`;
+    $('gripperHoldHint').textContent = banana.hold_force_n == null
+      ? 'Grip and hold uses contact on both pads.'
+      : `Closing to an opening holds on contact with both pads, up to ${banana.hold_force_n} N per jaw.`;
     const pads = banana.pad_contact;
     const grip = banana.target_force_n == null ? '' : (banana.grip_ready
       ? ' · Grip loaded' : pads?.every(Boolean) ? ' · Building grip force' : ' · Seeking both pads');
@@ -1100,8 +1587,9 @@ function copyCurrentToPlan() {
     const input = $('target_' + n);
     const angle = latestJoints[n]?.position_deg;
     if (input) {
-      input.value = fresh && Number.isFinite(angle) ? String(displayAngle(angle)) : '';
-      targetDegrees.set(n, {text: input.value.trim(), degrees: fresh && Number.isFinite(angle) ? angle : null});
+      const rounded = fresh && Number.isFinite(angle) ? displayAngle(angle).toFixed(2) : '';
+      input.value = rounded === '-0.00' ? '0.00' : rounded;
+      targetDegrees.set(n, {text: input.value.trim(), degrees: input.value ? apiAngle(Number(input.value)) : null});
     }
   }
   planStatus(fresh ? 'Current angles copied. Adjust targets, then preview a plan.' : 'No fresh joint state. Enter targets manually or wait for current angles.', fresh ? 'muted' : 'warn');
@@ -1350,7 +1838,7 @@ function buildRows(names) {
     <tr><th scope="row">${n}</th>${motorsColumn() ? `<td><span class="lamp" id="motor_${n}">–</span></td>` : ''}${endstopCell(n)}${homingCell(n)}<td class="num" id="pos_${n}">–</td>
       <td><div class="bar"><div class="mid"></div><div class="dot none" id="dot_${n}"></div></div>
           <div class="scale"><span id="scale_${n}"></span><span id="scaleZero_${n}"></span><span id="scaleMax_${n}"></span></div></td>
-      <td title="100 % jog = ${jogMaxSpeed(n).toFixed(1)} °/s"><button class="jog" id="jogMinus_${n}" ${!jogAvailable() ? 'disabled' : ''} aria-label="Jog ${n} negative" onpointerdown="startJog('${n}',-1)" onkeydown="if(!event.repeat && (event.key===' ' || event.key==='Enter')) { event.preventDefault(); startJog('${n}',-1); }">−</button>
+      <td class="jog-cell" title="100 % jog = ${jogMaxSpeed(n).toFixed(1)} °/s"><button class="jog" id="jogMinus_${n}" ${!jogAvailable() ? 'disabled' : ''} aria-label="Jog ${n} negative" onpointerdown="startJog('${n}',-1)" onkeydown="if(!event.repeat && (event.key===' ' || event.key==='Enter')) { event.preventDefault(); startJog('${n}',-1); }">−</button>
           <button class="jog" id="jogPlus_${n}" ${!jogAvailable() ? 'disabled' : ''} aria-label="Jog ${n} positive" onpointerdown="startJog('${n}',1)" onkeydown="if(!event.repeat && (event.key===' ' || event.key==='Enter')) { event.preventDefault(); startJog('${n}',1); }">+</button></td>
       <td><input class="target-input" aria-label="${n} target angle in degrees" type="number" step="any" min="${config.joint_limits_deg[n][0]}" max="${config.joint_limits_deg[n][1]}" id="target_${n}" oninput="planChanged()"></td>
       ${homeColumn ? homeCell(n) : ''}</tr>`).join('');
@@ -1553,22 +2041,25 @@ async function poll() {
     config = s.config;
     receivePadSettings(s.gamepad_settings, sequence);
     const label = config.banana?.label || 'banana';
-    const placement = config.banana?.placement_target_mm;
-    $('demoTarget').hidden = !config.demo_target_mm && !placement;
-    $('demoPickup').hidden = !config.demo_target_mm;
-    $('demoPickup').textContent = `Use target above ${label}`;
-    $('demoPlacement').hidden = !placement;
-    $('demoTargetHint').textContent = config.scene_ready === false
-      ? 'Waiting for Gazebo controllers and the tabletop collision scene…'
-      : config.demo_target_mm
-        ? `Target above ${label} in world [mm]: ${config.demo_target_mm.map(v => v.toFixed(1)).join(', ')}. Applies to the selected TCP.`
-        : 'The platform target assumes the TCP is at the centre of the held cube.';
+    const placement = tcpPresetTarget('platform');
+    const pickup = tcpPresetTarget('pickup');
+    $('tcpPresets').hidden = !pickup && !placement;
+    $('demoPickup').hidden = $('demoPickup').disabled = !pickup;
+    const pickupLabel = `Above ${label}`;
+    if ($('demoPickup').textContent !== pickupLabel) $('demoPickup').textContent = pickupLabel;
+    $('demoPlacement').hidden = $('demoPlacement').disabled = !placement;
+    $('demoTargetStatus').hidden = (!pickup && !placement) || config.scene_ready !== false;
+    $('demoTargetHint').textContent = [
+      pickup && `Target above ${label} in world [mm]: ${pickup.map(v => v.toFixed(1)).join(', ')}. Applies to the selected TCP.`,
+      placement && 'The platform target assumes the TCP is at the centre of the held cube.',
+    ].filter(Boolean).join(' ');
     latestJoints = s.joints;
     latestJointsAge = s.joints_age;
     latestJointsReceived = Date.now();
     const numbered = Array.isArray(s.cameras);
     $('cameraViews').hidden = numbered;
     $('cameras').hidden = !numbered;
+    $('cameraEmpty').hidden = !numbered || s.cameras.length > 0;
     if (numbered) {
       renderCameras(s.cameras);
     } else {
@@ -1604,10 +2095,7 @@ async function poll() {
     $('tcpExecuteButton').hidden = !config.execution_available;
     $('executionHint').textContent = !config.execution_available
       ? 'Plan preview only; execution unavailable. Review the RViz animation. Move all to targets does not use collision checking.'
-      : (config.simulation
-        ? 'Planning checks joint limits and collisions. Review the RViz animation before executing in the simulator.'
-        : '');
-    $('tcpExecutionHint').textContent = $('executionHint').textContent;
+      : 'Planning checks joint limits and collisions. Review the RViz animation before executing.';
     if (revision === planRevision && !planPending && sequence > planPollAfter) {
       if (planId) {
         if (s.plan?.state === 'ready' && s.plan.plan_id === planId) {
@@ -1618,11 +2106,14 @@ async function poll() {
         }
       } else if ((!localPlanNotice || s.plan?.state === 'executing') && s.plan?.state !== 'ready') {
         const state = s.plan?.state;
-        planStatus(s.plan?.message || 'No plan yet.', ['failed', 'expired'].includes(state) ? 'bad' : (['executing', 'stopped'].includes(state) ? 'warn' : 'muted'));
+        const message = s.plan?.message || '';
+        planStatus(message === 'No plan yet.' ? '' : message, ['failed', 'expired'].includes(state) ? 'bad' : (['executing', 'stopped'].includes(state) ? 'warn' : 'muted'));
       }
     }
     updateTcpSpeedMode();
     updatePlanButtons();
+    $('tcpReadoutFrame').textContent = config.reference_frame;
+    $('tcpReferenceFrame').textContent = config.reference_frame;
     $('tcpTargetFrame').textContent = `Target: ${config.selected_tcp} origin in ${config.reference_frame} [mm].`;
     $('directButton').hidden = config.direct_motion_available === false;
     $('conn').textContent = 'connected'; $('conn').className = 'ok';
@@ -1632,8 +2123,8 @@ async function poll() {
     $('tcpMoveUnit').textContent = config.tcp_jog_available ? 'Move [mm/s]' : 'Move [mm]';
     $('tcpRotateUnit').textContent = config.tcp_jog_available ? 'Rotate [°/s]' : 'Rotate [°]';
     $('tcpMoveHint').textContent = config.tcp_jog_available
-      ? 'Hold an axis button to move. Release to stop. Axes follow the selected TCP.'
-      : 'Each click plans and executes one step. Axes follow the selected TCP.';
+      ? 'Hold an axis button to move. Release to stop.'
+      : 'Each click plans and executes one step. Rotation keeps the TCP point in place.';
     renderGripper();
     $('tcpFrames').textContent = `${config.reference_frame} → ${config.selected_tcp} (${config.tcp_frame})`;
     const tcp = s.tcp;
@@ -1816,8 +2307,12 @@ function padLoop() {
       && padButtonsNeutral(pad)) padNeedsNeutral = false;
   const ready = reason === 'active' && !padNeedsNeutral;
   const status = reason === 'active' && !ready ? 'release controls' : reason;
-  $('padStatus').textContent = pad ? 'connected' : 'not connected';
-  $('padStatus').className = pad ? 'ok' : 'bad';
+  const padStatus = $('padStatus');
+  const label = pad ? (ready ? 'active' : status) : 'not connected';
+  if (padStatus.textContent !== label) {
+    padStatus.textContent = label;
+    padStatus.className = ready ? 'ok' : pad ? 'warn' : 'bad';
+  }
   $('padinfo').hidden = !pad || status === 'active';
   $('padinfo').textContent = !pad || status === 'active' ? '' : `Gamepad: ${status}`;
   if (padPending) return;

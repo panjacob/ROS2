@@ -184,7 +184,10 @@ default `['joint1', 'joint2']`).
 `ros2 launch arm_start arm.launch.py use_hardware:=true`, then open
 http://localhost:8080 (from Windows too).
 
-- Dark, honey-yellow layout: a sticky top bar holds the main buttons and status pills (link, board, gamepad, state, execution); **Board** shows the age of the latest joint state, or "not connected" when none is available. In simulation this reflects simulator data, not a physical board. **Gamepad** shows browser device connectivity; motion readiness and its reasons appear in the Gamepad card. **Joint targets**, **Board settings**, and **TCP position** stack in the left column; **Cameras** and **Gamepad** stack in the right column. The columns stack on narrow screens.
+- The sticky top bar holds **STOP / START**, panel toggles, and the link, board, gamepad, state, and execution statuses. **Board** shows the age of the latest joint state, including in simulation. **Gamepad** shows whether the connected controller is ready to move the arm.
+- **Motion** switches between **Joints** and **TCP**. Both tabs retain entered targets, and switching tabs or hiding Motion ends a held jog. Gripper controls and board settings are available below either tab when supported.
+- Hover, focus or tap an amber **?** for help with nearby controls. **Esc** dismisses the help.
+- **Motion**, **Cameras**, and **Gamepad** can be placed on either side or hidden. Drag the divider to set the column width and the handle under each panel to set its height. Focus a handle and use the arrow keys to resize it, or press Enter to reset it. The browser remembers the layout and the selected motion tab. On narrow screens the panels stack in one column. Hiding Cameras pauses browser previews. During a recording, **REC · Stop recording** stays visible in the top bar.
 - **STOP / START** (one button): STOP halts everything and latches; while stopped, jog, gamepad, Move all to targets, Execute plan and Home are blocked (in the page and in `web_viewer`/bridge) until **START**, which enables the motors and re-arms motion after STOP or a fault (also needed after a board restart). In Gazebo the button is always STOP (no latch). **Disable / Enable motors** (hardware only, no confirmation; disabling frees the joints and clears the home reference).
 - Hold − / + to jog a joint; **Jog speed** is a percentage (1–100 %) of each joint's `max_speed` from the board config.yaml (bridge `~/joint_settings`; in Gazebo of `max_jog_speed`), still capped by the bridge `max_jog_speed`. One shared "Target" column for planning or direct movement; **Joint units** selects degrees (default) or radians for joint positions, targets and gauges. On hardware each row has one Home button: **Home center** / **Home edge** for joints whose board `homing` is not `none` (bridge `~/home_<joint>`), otherwise **Current position is 0** (manual homing: after confirmation the joint's current position becomes 0°, via `~/set_zero_<joint>`). The hardware joint table also has a **Homing** column (`homed`, `homing…`, `failed`, `not homed`), an **Endstop** column (`PRESSED` / `released` for joints with a switch) and a **Motor** column per joint: `ON` (powered), `sleep` (power-save: `joints.jointN.idle_disable` switched the driver off after `motion.idle_timeout_ms` at rest; wakes on the next move), `OFF` (drivers disabled) or `–` (no fresh status).
 - Changing joint units preserves physical targets and an unchanged ready plan. TCP angles remain in degrees; the HTTP API still uses degrees and degrees/s.
@@ -199,10 +202,11 @@ http://localhost:8080 (from Windows too).
   Definitions and the selection persist in `~/.config/ros2_arm/tcps.json`; override
   the path with the `tcp_storage_path` launch argument. The built-in `tool0` is the
   zero-offset TCP and cannot be edited or deleted.
-- TCP targets use the displayed reference frame (default `world`). Select **Active TCP**
-  and enter **Target X/Y/Z [mm]**. **Use current TCP position** copies XYZ from TF.
-  Use **Preview TCP plan**, review the path in RViz, then select **Execute TCP plan**.
-  The planner can choose the orientation.
+- TCP targets in the **Target in** column use the displayed reference frame (default
+  `world`). **Use current position** copies XYZ from TF. **Presets** fills the
+  target fields from the available Gazebo scene targets when using `world`.
+  Use **Preview plan**, review the path in RViz, then select **Execute plan**.
+  The planner chooses the orientation.
   The saved TCP definition does not add a tool collision body to the robot model.
 - Cameras card: live MJPEG streams (`GET /camera.mjpg`, snapshot `GET /camera.jpg`) of
   `/camera/image_raw/compressed` (`camera_topic` parameter) and of the phone camera
@@ -211,8 +215,10 @@ http://localhost:8080 (from Windows too).
   [2.4.2](02-dev-environment.md#242-phone-camera-telescope) for camera setup in WSL.
   The phone status reports incoming frames, not phone connectivity: Telescope's virtual camera
   can provide placeholder frames even when the phone is disconnected.
-- **Move relative to TCP** translates along or rotates about the selected TCP's
-  local X, Y and Z axes. In Gazebo, hold a direction to jog and release it to stop.
+- **TCP jog** pairs the pose readout with direction buttons in one table. The
+  readout uses the configured reference frame and the buttons translate along or
+  rotate about the selected TCP's local X, Y and Z axes. In Gazebo, hold a
+  direction to jog and release it to stop.
   MoveIt checks each short segment before it is sent. Speed defaults to 100 mm/s
   or 40°/s and can be reduced from the panel. Other backends use a planned step
   per click. Some directions are unavailable near joint limits or singularities,

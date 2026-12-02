@@ -14,6 +14,7 @@ function element(id) {
     _value: '', get value() { return this._value; }, set value(v) { this._value = String(v); },
     textContent: '', style: {}, disabled: false, validity: {badInput: false},
     setAttribute(k, v) { this[k] = v; }, focus() { focused = this; }, replaceChildren() {}, append() {},
+    querySelectorAll() { return []; },
   });
   return elements.get(id);
 }
@@ -110,8 +111,8 @@ async function main() {
   targets(-45, 0); ready();
   targets(-44, 0); assert.equal(run('planReady'), false);
   units('rad'); run('copyCurrentToPlan()');
-  close(Number(element('target_joint1').value), -Math.PI / 6);
-  assert.deepEqual(read(), {joint1: -30, joint2: 0});
+  assert.equal(element('target_joint1').value, '-0.52');
+  close(read().joint1, -0.52 * 180 / Math.PI);
   // Poll rendering must not overwrite newly edited targets or blank invalid data.
   targets(-0.3, ''); run('renderJointUnits()');
   assert.equal(element('target_joint1').value, '-0.3');
@@ -121,10 +122,11 @@ async function main() {
   for (const unit of ['deg', 'rad']) {
     units(unit); run('copyCurrentToPlan()');
     await run('moveDirectly()');
+    const expectedAngle = unit === 'deg' ? -30 : -0.52 * 180 / Math.PI;
     assert.deepEqual(requests.at(-1), {url: '/api/goto',
-      body: {positions: {joint1: -30, joint2: 0}, speed_percent: 30}});
+      body: {positions: {joint1: expectedAngle, joint2: 0}, speed_percent: 30}});
     await run('planJoints()');
-    assert.deepEqual(requests.at(-1), {url: '/api/plan', body: {joint1: -30, joint2: 0}});
+    assert.deepEqual(requests.at(-1), {url: '/api/plan', body: {joint1: expectedAngle, joint2: 0}});
     await run('startJog("joint1", -1)');
     close(requests.at(-1).body.joint1, -13.5);
     units(unit === 'deg' ? 'rad' : 'deg');

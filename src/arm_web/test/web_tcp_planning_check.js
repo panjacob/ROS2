@@ -14,6 +14,7 @@ function element(id) {
     _value: '', get value() { return this._value; }, set value(v) { this._value = String(v); },
     textContent: '', style: {}, disabled: false, validity: {badInput: false},
     setAttribute(k, v) { this[k] = v; }, focus() { focused = this; }, replaceChildren() {}, append() {},
+    querySelectorAll() { return id === 'tcpPoseTable' ? [element('testTcpJog')] : []; },
   });
   return elements.get(id);
 }
@@ -63,9 +64,10 @@ async function main() {
   xyz(10, 20, 30); element('tcpTargetX').validity.badInput = true;
   await run('planTcp()'); assert.equal(run('planId'), null);
   element('tcpTargetX').validity.badInput = false;
-  run('copyCurrentTcpToPlan()');
-  assert.equal(element('tcpTargetX').value, '123.456');
-  assert.equal(element('tcpTargetY').value, '-50');
+  run('latestTcp.position_m.z = -1e-21; copyCurrentTcpToPlan()');
+  assert.equal(element('tcpTargetX').value, '123.46');
+  assert.equal(element('tcpTargetY').value, '-50.00');
+  assert.equal(element('tcpTargetZ').value, '0.00');
   assert.equal(element('tcpSteps').disabled, false);
   element('tcpTranslateStep').value = '5';
   element('tcpTranslateStep').max = '20';
@@ -142,12 +144,27 @@ async function main() {
   };
   await run('poll()'); assert.equal(run('planId'), null);
   assert.equal(element('tcpTargetZ').value, '3');
-  // Gazebo fills a world-space target for the selected TCP and gates plans on scene readiness.
-  run(`config.demo_target_mm = [280, 35, 139]; config.direct_motion_available = false;
-    config.scene_ready = false; useDemoTarget(); updatePlanButtons()`);
-  assert.equal(element('tcpTargetX').value, '280');
-  assert.equal(element('tcpTargetY').value, '35');
-  assert.equal(element('tcpTargetZ').value, '139');
+  // Presets only fill world-space targets. Gazebo gates planning and jog on scene readiness.
+  const presetRequests = requests.length;
+  run(`config.demo_target_mm = [280, -1e-17, 139.9996]; config.direct_motion_available = false;
+    config.scene_ready = false; useTcpPreset('pickup')`);
+  assert.equal(element('tcpTargetX').value, '280.00');
+  assert.equal(element('tcpTargetY').value, '0.00');
+  assert.equal(element('tcpTargetZ').value, '140.00');
+  assert.equal(element('testTcpJog').disabled, true);
+  assert.equal(element('tcpTargetX').disabled, false);
+  run(`useTcpPreset('platform')`);
+  assert.equal(element('tcpTargetZ').value, '140.00', 'an unavailable preset leaves the target intact');
+  run(`config.banana = {placement_target_mm: [290, -32, 90]};
+    planId = 'tcp-ready'; useTcpPreset('platform')`);
+  assert.equal(element('tcpTargetX').value, '290.00');
+  assert.equal(element('tcpTargetY').value, '-32.00');
+  assert.equal(element('tcpTargetZ').value, '90.00');
+  assert.equal(run('planId'), null);
+  run(`config.reference_frame = 'base_link'; useTcpPreset('pickup');
+    config.reference_frame = 'world'`);
+  assert.equal(element('tcpTargetX').value, '290.00', 'world presets are unavailable in another frame');
+  assert.equal(requests.length, presetRequests);
   assert.equal(element('tcpPlanButton').disabled, true);
   assert.equal(element('planButton').disabled, true);
   assert.equal(element('directButton').disabled, true);
@@ -156,6 +173,7 @@ async function main() {
   assert.equal(requests.length, noJog);
   run(`config.scene_ready = true; updatePlanButtons()`);
   assert.equal(element('tcpPlanButton').disabled, false);
+  assert.equal(element('testTcpJog').disabled, false);
   // Gazebo enables Jog independently of direct target moves and gamepad control.
   run(`config.jog_available = true; config.jog_active = false;
     latestJointsAge = 0; latestJointsReceived = Date.now(); updatePlanButtons()`);

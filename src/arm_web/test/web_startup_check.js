@@ -8,17 +8,20 @@ const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
 const markup = html.slice(0, html.indexOf('<script>'));
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const headings = [...markup.matchAll(/<h2(?:\s[^>]*)?>([^<]+)<\/h2>/g)].map(match => match[1]);
-assert.deepEqual(headings, ['Joint targets', 'Board settings', 'Gripper', 'TCP position', 'Cameras', 'Gamepad']);
+assert.deepEqual(headings, ['Motion', 'Cameras', 'Gamepad']);
 assert.match(markup, /id="boardConfigStatus"[\s\S]*?Wi-Fi changes take effect after a board reboot[\s\S]*?Changed joint limits[\s\S]*?id="boardConfigText"/);
 assert.match(markup, /label">Link<\/span>[\s\S]*?label">Board<\/span>[\s\S]*?label">Gamepad<\/span>/);
 assert.doesNotMatch(markup, /class="(?:primary|direct-move)"/);
 assert.doesNotMatch(markup, /<h3>Gamepad mapping<\/h3>|Editing pauses gamepad motion/);
-assert.doesNotMatch(markup, /<label>Task description|Saves available cameras, reported joint positions/);
-assert.match(markup, /<div class="dashboard-column">\s*<section class="card" aria-labelledby="jointsTitle">[\s\S]*?<h2>Board settings<\/h2>[\s\S]*?<h2>TCP position<\/h2>[\s\S]*?<\/div>\s*<div class="dashboard-column">\s*<section class="card">\s*<div class="camera-header">\s*<h2>Cameras<\/h2>[\s\S]*?<h2>Gamepad<\/h2>/);
-assert.match(markup, /class="camera-header">[\s\S]*?id="recordingTask"[\s\S]*?id="recordingToggle"[\s\S]*?<\/div>\s*<\/div>\s*<div id="cameraViews"/);
-const cameraViews = markup.match(/<div id="cameraViews"[\s\S]*?<\/div>\s*<p id="recordingStatus"/)[0];
+assert.match(markup, /id="motionPanel"[\s\S]*?id="jointsTab" role="tab"[\s\S]*?id="tcpTab" role="tab"[\s\S]*?id="jointsView" role="tabpanel"[\s\S]*?id="tcpView" role="tabpanel"/);
+const cameraViews = markup.match(/<div id="cameraViews"[\s\S]*?<div id="cameras" class="cameras" hidden><\/div>/)[0];
 assert.doesNotMatch(cameraViews, /recording-controls|recordingTask|recordingToggle/);
-assert.match(markup, /@media \(max-width: 1150px\)[\s\S]*?\.dashboard \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+assert.match(markup, /id="camerasPanel"[\s\S]*?id="cameraViews"[\s\S]*?id="recordingTask"[\s\S]*?id="recordingToggle"/);
+const helpDescriptions = [...markup.matchAll(/class="help-button"[^>]+aria-describedby="([^"]+)"/g)];
+assert.ok(helpDescriptions.length > 0);
+for (const [, ids] of helpDescriptions) {
+  for (const id of ids.split(' ')) assert.ok(markup.includes(`id="${id}" hidden`), `Missing help text for ${id}`);
+}
 const elements = new Map();
 
 function makeElement(id = '') {
@@ -38,6 +41,7 @@ function makeElement(id = '') {
     },
     setAttribute(key, value) { this[key] = value; }, removeAttribute(key) { delete this[key]; },
     replaceChildren() {}, append() {}, focus() {}, contains(other) { return other === this; },
+    insertBefore(child) { child.parentElement = this; }, querySelectorAll() { return []; },
   };
   return element;
 }
@@ -69,9 +73,11 @@ const state = {
 let unavailable = false;
 let boardConfigFailure = false;
 const requests = [];
+const storage = new Map();
 const context = vm.createContext({
   console, document: {getElementById: element, createElement: () => makeElement(), hasFocus: () => false},
-  window: {addEventListener() {}}, navigator: {}, Date, confirm: () => true,
+  window: {addEventListener() {}, localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)}},
+  navigator: {}, Date, confirm: () => true,
   setInterval: () => 1, clearInterval() {},
   fetch: async (url, options) => {
     if (options) {
@@ -105,12 +111,28 @@ const run = code => vm.runInContext(code, context);
 
 async function main() {
   await context.startupPoll;
+  run('renderWorkspace()');
+  assert.equal(element('jointsView').hidden, false);
+  assert.equal(element('tcpView').hidden, true);
+  assert.equal(element('gamepadPanel').hidden, true);
+  assert.equal(element('camerasPanel').parentElement, element('rightDock'));
+  run("dockPanel('cameras', 'left')");
+  assert.equal(element('camerasPanel').parentElement, element('leftDock'));
+  assert.equal(element('dockDivider').hidden, true);
+  run("dockPanel('cameras', 'right')");
+  assert.equal(element('dockDivider').hidden, false);
+  run("resizeWorkspace({dataset: {resize: 'width'}, setAttribute() {}}, 57); saveWorkspace()");
+  assert.equal(element('workspace').style['--left-share'], '57fr');
+  run("workspace.width = null; initWorkspace()");
+  assert.equal(element('workspace').style['--left-share'], '57fr');
   assert.equal(element('conn').textContent, 'connected');
   assert.equal(element('age').textContent, 'not connected');
   assert.equal(element('age').className, 'bad');
   assert.ok(element('target_joint1'));
   assert.equal(element('jogPlus_joint1').disabled, true);
   assert.equal(element('planButton').disabled, true);
+  assert.equal(element('planStatus').textContent, '');
+  assert.equal(element('demoTargetStatus').hidden, false);
   assert.equal(element('motorsToggle').hidden, true);
   assert.equal(element('endstopHeading').hidden, true);
   assert.equal(element('runToggle').textContent, 'STOP');
@@ -153,6 +175,14 @@ async function main() {
   assert.equal(element('conn').textContent, 'connected');
   assert.equal(element('jogPlus_joint1').disabled, false);
   assert.equal(element('tcpPlanButton').disabled, false);
+  assert.equal(element('demoTargetStatus').hidden, true);
+  assert.match(element('demoTargetHint').textContent, /280\.0, 35\.0, 139\.0/);
+  state.config.tcp_jog_available = true;
+  state.config.tcp_jog_speeds = {translate: 100, rotate: 40};
+  await run('poll()');
+  assert.match(element('tcpMoveHint').textContent, /Hold an axis button/);
+  assert.equal(element('tcpReadoutFrame').textContent, 'world');
+  assert.equal(element('tcpReferenceFrame').textContent, 'world');
   assert.equal(element('cameraStatus_1').textContent, 'Live');
   run('loadNextCameraFrame(); loadNextCameraFrame()');
   assert.equal(element('camera_8').src, undefined);
@@ -186,13 +216,27 @@ async function main() {
   state.camera2 = {available: true, age_s: 0};
   await run('poll()');
   assert.match(element('cam2Status').textContent, /phone connection unknown/);
+  run("togglePanel('cameras')");
+  assert.equal(element('cam2').src, undefined, 'hiding closes the preview stream');
+  await run('poll()');
+  assert.equal(element('cam2').src, undefined, 'polling stays preview-free when hidden');
+  run("togglePanel('cameras')");
+  await run('poll()');
+  assert.match(element('cam2').src, /^\/camera2\.mjpg\?/);
   state.camera2 = {available: false, age_s: 3};
   await run('poll()');
   assert.equal(element('cam2').hidden, true);
   assert.match(element('cam2Status').textContent, /no new frames/);
   await run('startJog("joint1", 1)');
   assert.deepEqual(requests.pop(), {url: '/api/jog', body: {joint1: 36}}); // 30 % of 120 °/s
-  await run('stopJog()'); requests.pop();
+  element('target_joint1').value = '12.5';
+  run("setMotionTab('tcp')");
+  await run('jogBarrier');
+  assert.deepEqual(requests.pop(), {url: '/api/jog', body: {joint1: 0}});
+  assert.equal(element('jointsView').hidden, true);
+  assert.equal(element('tcpView').hidden, false);
+  run("setMotionTab('joints')");
+  assert.equal(element('target_joint1').value, '12.5');
 
   // A model change also updates controls before every new row exists.
   state.config.joint_limits_deg.joint6 = [-90, 90];
@@ -245,12 +289,17 @@ async function main() {
   assert.equal(requests.length, prior + 1, 'double click must not start twice');
   assert.deepEqual(requests.pop(), {url: '/api/recording/start', body: {task: 'Reach the target'}});
   assert.equal(element('recordingToggle').textContent, 'Stop recording');
+  assert.equal(element('recordingTop').hidden, false);
   assert.equal(element('recordingTask').disabled, true);
   run('recording = null');
   await run('poll()');
   assert.equal(element('recordingToggle').textContent, 'Stop recording', 'refresh recovers backend state');
+  run("togglePanel('cameras')");
+  assert.equal(element('recordingTop').disabled, false);
   await run('toggleRecording()');
   assert.deepEqual(requests.pop(), {url: '/api/recording/stop', body: {}});
+  assert.equal(element('recordingTop').hidden, true);
+  run("togglePanel('cameras')");
   assert.match(element('recordingStatus').textContent, /Saved episode.*Recordings/);
   assert.equal(element('recordingTask').disabled, false);
   state.recording = {state: 'error', ready: false, error: 'camera2 stream became stale',
@@ -351,7 +400,7 @@ async function main() {
   context.navigator.getGamepads = () => [pad];
   run('padLoop()');
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(element('padStatus').textContent, 'connected');
+  assert.equal(element('padStatus').textContent, 'active');
   assert.equal(element('padStatus').className, 'ok');
   assert.equal(element('padinfo').hidden, true);
   assert.equal(element('padinfo').textContent, '');
@@ -369,7 +418,7 @@ async function main() {
   }
   run('padSettingsEdited(); padLoop()');
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(element('padStatus').textContent, 'connected');
+  assert.equal(element('padStatus').textContent, 'mapping paused');
   assert.match(element('padinfo').textContent, /mapping paused/);
   assert.deepEqual(requests.at(-1).body.axes, [0, 0, 0, 0, 0]);
   await run('savePadSettings()');
@@ -380,7 +429,7 @@ async function main() {
   assert.equal(run("validPadSettings({joints: padSettings.joints.map((j, i) => ({...j, deadzone: i === 1 ? 1 : j.deadzone}))})"), false);
   run('padLoop()');
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(element('padStatus').textContent, 'connected');
+  assert.equal(element('padStatus').textContent, 'release controls');
   assert.match(element('padinfo').textContent, /release controls/);
   pad.axes = [0, 0, 0, 0]; pad.buttons[5] = {pressed: false, value: 0};
   pad.buttons[6] = {pressed: false, value: .3};
@@ -423,7 +472,39 @@ async function main() {
   assert.equal(element('boardConfigStatus').textContent, 'Board rejected config');
   assert.equal(element('boardConfigStatus').className, 'bad');
   assert.equal(element('msg').textContent, 'Board rejected config');
+  checkHelpHover();
   console.log('PASS: initial empty DOM, delayed ROS state, new rows and HTTP reconnect');
+}
+
+function checkHelpHover() {
+  const handlers = {};
+  const tooltip = element('helpTooltip');
+  let onLeave;
+  let overTooltip = false;
+  Object.assign(tooltip, {offsetWidth: 250, offsetHeight: 40, matches: () => overTooltip});
+  const button = {
+    closest() { return this; },
+    getAttribute: () => 'executionHint',
+    getBoundingClientRect: () => ({left: 80, right: 104, top: 100, bottom: 124}),
+    matches: () => false,
+  };
+  context.MutationObserver = class { observe() {} disconnect() {} };
+  context.document.documentElement = {clientWidth: 390, clientHeight: 844};
+  context.document.addEventListener = (name, handler) => { handlers[name] = handler; };
+  context.setTimeout = callback => { onLeave = callback; };
+  context.clearTimeout = () => { onLeave = null; };
+  run('initHelp()');
+  handlers.pointerover({target: button, pointerType: 'mouse'});
+  assert.equal(tooltip.hidden, false);
+  assert.equal(tooltip.textContent, element('executionHint').textContent);
+  overTooltip = true;
+  handlers.pointerout({target: button, pointerType: 'mouse'});
+  onLeave();
+  assert.equal(tooltip.hidden, false, 'help stays open while hovering the tooltip');
+  overTooltip = false;
+  handlers.pointerout({target: tooltip, pointerType: 'mouse'});
+  onLeave();
+  assert.equal(tooltip.hidden, true);
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });
