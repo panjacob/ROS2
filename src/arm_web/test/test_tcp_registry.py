@@ -44,3 +44,11 @@ def test_rpy_to_quaternion_for_tcp_axis():
     assert math.isclose(roll, 0.0, abs_tol=1e-9)
     assert math.isclose(pitch, 0.0, abs_tol=1e-9)
     assert math.isclose(yaw, 90.0)
+
+
+@pytest.mark.parametrize('pitch', [-90., 90.])
+def test_copying_vertical_tcp_orientation_preserves_rotation(pitch):
+    original = quaternion_from_rpy_degrees([34., pitch, -77.])
+    rotation = type('Rotation', (), dict(zip('xyzw', original)))()
+    copied = quaternion_from_rpy_degrees(rpy_degrees_from_quaternion(rotation))
+    assert abs(sum(a * b for a, b in zip(original, copied))) == pytest.approx(1., abs=1e-12)

@@ -18,17 +18,25 @@ or, with use_hardware:=true, by the NanoBee bridge (planned at 0.1 speed scaling
 """
 
 import os
+import shlex
+import uuid
 from pathlib import Path
+
+import xacro
+import yaml
 
 import launch.logging
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, ExecuteProcess, GroupAction,
-                            IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler)
+from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, GroupAction,
+                            IncludeLaunchDescription, LogInfo, OpaqueFunction,
+                            RegisterEventHandler, SetEnvironmentVariable)
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
+from launch.events import Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution, PythonExpression
+from launch.substitutions import (LaunchConfiguration, PathJoinSubstitution,
+                                  PythonExpression, TextSubstitution)
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
@@ -45,28 +53,38 @@ def _board_config_path(configured):
     return str(path) if path.is_file() else ''
 
 
-def _joint_limit_args(board_config):
+def _joint_limit_mappings(board_config):
     """xacro args jointN_min_deg/max_deg from config.yaml, so the URDF (web page, MoveIt,
     simulators, bridge) uses the board's soft limits. Empty if there is no usable file."""
     from arm_nanobee_bridge.nanobee_protocol import ProtocolError, config_joint_limits
     log = launch.logging.get_logger('arm.launch')
     if not board_config:
         log.warning('No NanoBee config.yaml found; joint limits from the URDF defaults.')
-        return []
+        return {}
     try:
         limits = config_joint_limits(Path(board_config).read_text(encoding='utf-8'))
     except (OSError, UnicodeDecodeError, ProtocolError) as exc:
         log.warning(f'{board_config}: {exc}; joint limits from the URDF defaults.')
-        return []
+        return {}
     log.info('Joint limits from ' + board_config + ': ' + ', '.join(
         f'joint{j + 1} [{lo:g}, {hi:g}]' for j, (lo, hi) in enumerate(limits)) + ' deg')
-    return [f' joint{j + 1}_{key}_deg:={value!r}'
-            for j, pair in enumerate(limits) for key, value in zip(('min', 'max'), pair)]
+    return {f'joint{j + 1}_{key}_deg': str(value)
+            for j, pair in enumerate(limits) for key, value in zip(('min', 'max'), pair)}
+
+
+def _on_gazebo_panel_exit(event, context):
+    if event.returncode == 0 or context.is_shutdown:
+        return []
+    port = LaunchConfiguration('web_port').perform(context)
+    return [EmitEvent(event=Shutdown(
+        reason=f'Gazebo web panel failed on port {port}. If the port is in use, '
+               'stop the previous launch or set web_port to a free port.'))]
 
 
 def _launch(context):
     use_hardware = LaunchConfiguration('use_hardware')
     gazebo = LaunchConfiguration('simulator').perform(context) == 'gazebo'
+    cameras_enabled = IfCondition(LaunchConfiguration('camera')).evaluate(context)
     if gazebo and use_hardware.perform(context) == 'true':
         raise ValueError('simulator:=gazebo cannot be combined with use_hardware:=true')
     use_rviz = LaunchConfiguration('rviz')
@@ -94,21 +112,51 @@ def _launch(context):
         [FindPackageShare('arm_start'), 'config', 'nanobee_bridge.yaml'])
     rviz_config = PathJoinSubstitution(
         [FindPackageShare('arm_description'), 'rviz', 'arm.rviz'])
-    xacro_command = ['xacro ', xacro_file, *_joint_limit_args(board_config)]
+    camera_count = 0
+    camera_actions = []
+    config = LaunchConfiguration('usb_cameras_config').perform(context)
+    default_cameras = cameras_enabled and not gazebo and not config
+    mappings = _joint_limit_mappings(board_config)
     gazebo_actions = []
     web_scene = {}
+    description_remappings = []
     if gazebo:
-        from arm_gazebo.scene import approach_target, load_scene
+        from arm_gazebo.scene import add_robot_cameras, approach_target, load_scene
         gazebo_share = get_package_share_directory('arm_gazebo')
+        preset = LaunchConfiguration('scene', default='banana').perform(context)
+        presets = {'banana': 'scene.yaml', 'rubik': 'scene_rubik.yaml'}
         scene_path = (LaunchConfiguration('scene_config').perform(context) or
-                      os.path.join(gazebo_share, 'config', 'scene.yaml'))
-        target = approach_target(load_scene(scene_path))
-        xacro_command += [' gazebo:=true gazebo_controllers:=',
-                          os.path.join(gazebo_share, 'config', 'controllers.yaml')]
+                      os.path.join(gazebo_share, 'config', presets[preset]))
+        scene = load_scene(scene_path)
+        target = approach_target(scene)
+        cameras = scene['cameras'] if cameras_enabled else []
+        camera_count = len(cameras)
+        # The embedded controller manager reads the URDF independently from Gazebo's spawn file.
+        # Give it this run's publisher so retained messages from other launches cannot reach it.
+        description_topic = f'/arm_gazebo/robot_description_{uuid.uuid4().hex}'
+        description_remappings = [('robot_description', description_topic)]
+        mappings.update({
+            'gazebo': 'true',
+            'gazebo_flat_guides': str(scene.get('gripper_flat_guides', False)).lower(),
+            'gazebo_flat_pads': str(scene.get('gripper_flat_pads', False)).lower(),
+            'gazebo_controllers': os.path.join(gazebo_share, 'config', 'controllers.yaml'),
+            'gazebo_robot_description_topic': description_topic,
+        })
+        description = xacro.process_file(xacro_file.perform(context), mappings=mappings).toxml()
+        description = add_robot_cameras(description, cameras)
+        robot_description = ParameterValue(description, value_type=str)
+        domain = LaunchConfiguration('gazebo_ros_domain_id')
+        gazebo_actions.extend([
+            SetEnvironmentVariable('ROS_DOMAIN_ID', domain),
+            LogInfo(msg=['Gazebo ROS domain: ', domain]),
+        ])
         gazebo_actions.append(IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(
                 gazebo_share, 'launch', 'simulation.launch.py')),
             launch_arguments={'scene_config': scene_path,
+                              'robot_description': description,
+                              'robot_description_topic': description_topic,
+                              'camera': LaunchConfiguration('camera'),
                               'gazebo_gui': LaunchConfiguration('gazebo_gui')}.items()))
         web_scene = {
             'direct_motion_available': False,
@@ -117,7 +165,17 @@ def _launch(context):
             'require_scene_ready': True,
             'demo_target_mm': [float(v * 1000) for v in target],
         }
-    robot_description = ParameterValue(Command(xacro_command), value_type=str)
+    else:
+        description = xacro.process_file(xacro_file.perform(context), mappings=mappings).toxml()
+        robot_description = ParameterValue(description, value_type=str)
+    if cameras_enabled and not gazebo and config:
+        with open(config, encoding='utf-8') as stream:
+            devices = yaml.safe_load(stream)
+        if not isinstance(devices, list):
+            raise ValueError('USB camera configuration must be a list')
+        for number, spec in enumerate(devices, 1):
+            camera_actions.extend(_usb_camera(number, spec))
+        camera_count = len(devices)
     moveit_config = (
         MoveItConfigsBuilder('printed_arm_concept', package_name='arm_moveit_config')
         .robot_description(file_path=os.path.join(
@@ -125,7 +183,8 @@ def _launch(context):
             'arm_concept.urdf.xacro'))
         .robot_description_semantic(
             file_path='config/arm.srdf.xacro',
-            mappings={'robot_name': PythonExpression([
+            mappings={'gazebo': TextSubstitution(text=str(gazebo).lower()),
+                      'robot_name': PythonExpression([
                 "'printed_arm_concept' if '", model,
                 "'.startswith('arm_concept') else 'printed_arm'"])})
         .planning_pipelines(pipelines=['ompl'])
@@ -211,6 +270,9 @@ def _launch(context):
         output='screen',
     )
 
+    if default_cameras:
+        camera_actions.extend([camera, camera2_bridge, camera2_node])
+
     return [
         *gazebo_actions,
         Node(
@@ -228,6 +290,7 @@ def _launch(context):
         Node(
             package='robot_state_publisher',
             executable='robot_state_publisher',
+            remappings=description_remappings,
             parameters=[{'robot_description': robot_description, 'use_sim_time': gazebo}],
         ),
         Node(
@@ -242,10 +305,12 @@ def _launch(context):
             package='arm_web',
             executable='web_viewer',
             name='web_viewer',
+            on_exit=_on_gazebo_panel_exit if gazebo else None,
             parameters=[{
                 'port': ParameterValue(web_port, value_type=int),
                 'bridge_ns': controller_ns,
                 'simulation': ParameterValue(simulation, value_type=bool),
+                'camera_count': -1 if default_cameras else camera_count,
                 'tcp_storage_path': tcp_storage_path,
                 'gamepad_storage_path': gamepad_storage_path,
                 'board_config_path': board_config,
@@ -267,9 +332,7 @@ def _launch(context):
             output='screen',
         ),
         hardware,
-        camera,
-        camera2_bridge,
-        camera2_node,
+        *camera_actions,
         Node(
             package='rviz2',
             executable='rviz2',
@@ -282,14 +345,41 @@ def _launch(context):
     ]
 
 
+def _usb_camera(number, spec):
+    device = spec.get('device') if isinstance(spec, dict) else None
+    if not isinstance(device, str) or not device.startswith('/dev/'):
+        raise ValueError(f'camera {number} needs a device path under /dev/')
+    parameters = {'device': device}
+    for key in ('width', 'height', 'fps', 'fourcc', 'exposure'):
+        if key in spec:
+            parameters[key] = spec[key]
+    if 'fps' in parameters:
+        parameters['fps'] = float(parameters['fps'])
+    parameters['frame_id'] = f'camera_{number}_optical_frame'
+    if spec.get('usb_id'):
+        script = PathJoinSubstitution(
+            [FindPackagePrefix('arm_start'), 'lib', 'arm_start', 'attach_camera.sh'])
+        parameters['setup_command'] = ParameterValue(
+            [script, ' ', shlex.join([device, spec['usb_id']])], value_type=str)
+    return [Node(package='arm_camera', executable='camera_node', name=f'camera_{number}',
+                 parameters=[parameters],
+                 remappings=[('camera/image_raw', f'/camera_{number}/image_raw'),
+                             ('camera/image_raw/compressed', f'/camera_{number}/image_raw/compressed')],
+                 output='screen')]
+
+
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('use_hardware', default_value='false', choices=['true', 'false'],
                               description='Connect to the NanoBee board instead of simulation'),
         DeclareLaunchArgument('simulator', default_value='simple', choices=['simple', 'gazebo']),
         DeclareLaunchArgument('gazebo_gui', default_value='true', choices=['true', 'false']),
+        DeclareLaunchArgument('gazebo_ros_domain_id', default_value='42',
+                              description='ROS domain used by the Gazebo session'),
         DeclareLaunchArgument('scene_config', default_value='',
-                              description='Gazebo scene YAML; empty uses the tabletop demo'),
+                              description='Gazebo scene YAML overriding the named preset'),
+        DeclareLaunchArgument('scene', default_value='banana', choices=['banana', 'rubik'],
+                              description='Gazebo tabletop scene preset'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('model', default_value='arm_concept.urdf.xacro',
                               description='Xacro model from arm_description/urdf'),
@@ -331,5 +421,7 @@ def generate_launch_description():
                               default_value='http://{windows_host}:8081/stream.mjpg',
                               description='Stream URL of the phone camera (windows_camera_bridge.py); '
                                           '{windows_host} = Windows as seen from WSL'),
+        DeclareLaunchArgument('usb_cameras_config', default_value='',
+            description='YAML list of camera devices for the physical arm'),
         OpaqueFunction(function=_launch),
     ])

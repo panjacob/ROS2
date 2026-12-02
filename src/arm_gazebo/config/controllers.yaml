@@ -6,6 +6,8 @@ controller_manager:
       type: joint_state_broadcaster/JointStateBroadcaster
     gazebo_arm_controller:
       type: joint_trajectory_controller/JointTrajectoryController
+    gazebo_gripper_controller:
+      type: forward_command_controller/ForwardCommandController
 
 gazebo_arm_controller:
   ros__parameters:
@@ -13,6 +15,8 @@ gazebo_arm_controller:
     command_interfaces: [position]
     state_interfaces: [position, velocity]
     allow_partial_joints_goal: false
+    # Jog and STOP send short segments that replace the previous command immediately.
+    allow_trajectory_replacement: false
     constraints:
       goal_time: 2.0
       stopped_velocity_tolerance: 0.05
@@ -21,3 +25,8 @@ gazebo_arm_controller:
       joint3: {trajectory: 0.15, goal: 0.01}
       joint4: {trajectory: 0.15, goal: 0.01}
       joint5: {trajectory: 0.15, goal: 0.01}
+
+gazebo_gripper_controller:
+  ros__parameters:
+    joints: [gripper_left_joint, gripper_right_joint]
+    interface_name: effort

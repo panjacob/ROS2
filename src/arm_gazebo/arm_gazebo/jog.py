@@ -5,10 +5,11 @@ import xml.etree.ElementTree as ET
 
 
 class JointJog:
-    def __init__(self, description, timeout=0.3, horizon=0.12, state_timeout=0.5):
+    def __init__(self, description, timeout=0.3, horizon=0.12, state_timeout=0.5, *,
+                 exclude=()):
         self.limits = {}
         for joint in ET.fromstring(description).findall('joint'):
-            if joint.get('type') not in ('revolute', 'prismatic'):
+            if joint.get('name') in exclude or joint.get('type') not in ('revolute', 'prismatic'):
                 continue
             limit = joint.find('limit')
             lower, upper, speed = [float(limit.get(key)) for key in ('lower', 'upper', 'velocity')]

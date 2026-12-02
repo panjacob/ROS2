@@ -8,7 +8,7 @@ const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
 const markup = html.slice(0, html.indexOf('<script>'));
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const headings = [...markup.matchAll(/<h2(?:\s[^>]*)?>([^<]+)<\/h2>/g)].map(match => match[1]);
-assert.deepEqual(headings, ['Joint targets', 'Board settings', 'TCP position', 'Cameras', 'Gamepad']);
+assert.deepEqual(headings, ['Joint targets', 'Board settings', 'Gripper', 'TCP position', 'Cameras', 'Gamepad']);
 assert.match(markup, /id="boardConfigStatus"[\s\S]*?Wi-Fi changes take effect after a board reboot[\s\S]*?Changed joint limits[\s\S]*?id="boardConfigText"/);
 assert.match(markup, /label">Link<\/span>[\s\S]*?label">Board<\/span>[\s\S]*?label">Gamepad<\/span>/);
 assert.doesNotMatch(markup, /class="(?:primary|direct-move)"/);
@@ -64,6 +64,7 @@ const state = {
     {control: 'right_y', invert: true, deadzone: .1}, {control: 'right_x', invert: false, deadzone: .1},
     {control: 'lb_rb', invert: false, deadzone: .1},
   ]}},
+  cameras: Array.from({length: 8}, () => ({available: false, age_s: null})),
 };
 let unavailable = false;
 let boardConfigFailure = false;
@@ -133,8 +134,16 @@ async function main() {
     assert.ok((height - 2) * 480 / 640 + 2 <= width + .001);
   }
   element('cameraViews').clientWidth = 0;
+  assert.equal(element('cameras').hidden, false);
+  assert.match(element('cameras').innerHTML, /<h3>Camera 8<\/h3>/);
+  assert.equal(element('camera_9'), null);
+  assert.match(element('cameraStatus_1').textContent, /Waiting for frames/);
+  assert.equal(requests.length, 0);
+  assert.equal(element('gripperCard').hidden, true);
 
   state.config.scene_ready = true;
+  state.cameras[0] = {available: true, age_s: 0};
+  state.cameras[7] = {available: true, age_s: 0};
   state.joints = Object.fromEntries(Object.keys(state.config.joint_limits_deg)
     .map(name => [name, {position_deg: 0, position_rad: 0, velocity: 0}]));
   state.joints_age = 0;
@@ -144,6 +153,19 @@ async function main() {
   assert.equal(element('conn').textContent, 'connected');
   assert.equal(element('jogPlus_joint1').disabled, false);
   assert.equal(element('tcpPlanButton').disabled, false);
+  assert.equal(element('cameraStatus_1').textContent, 'Live');
+  run('loadNextCameraFrame(); loadNextCameraFrame()');
+  assert.equal(element('camera_8').src, undefined);
+  element('camera_1').onload();
+  assert.equal(element('camera_1').hidden, false);
+  assert.match(element('camera_1').src, /^\/camera_1\.jpg\?/);
+  run('loadNextCameraFrame()');
+  assert.match(element('camera_8').src, /^\/camera_8\.jpg\?/);
+  element('camera_8').onload();
+  state.cameras = [];
+  await run('poll()');
+  assert.equal(element('cameras').innerHTML, '');
+  assert.equal(element('camera_1'), null);
   assert.equal(element('directButton').disabled, true);
   assert.match(markup, /id="speed" type="range" min="1" max="100"/);
   assert.equal(element('age').textContent, '0.00 s');
@@ -160,6 +182,7 @@ async function main() {
   assert.equal(element('dot_joint1').style.left, '100%');
   state.joints.joint1.position_deg = 0;
   state.config.joint_limits_deg.joint1 = [-90, 90];
+  delete state.cameras;
   state.camera2 = {available: true, age_s: 0};
   await run('poll()');
   assert.match(element('cam2Status').textContent, /phone connection unknown/);
@@ -190,6 +213,23 @@ async function main() {
   assert.equal(element('conn').textContent, 'connected');
   assert.equal(element('jogPlus_joint1').disabled, false);
   assert.equal(requests.length, 0);
+  state.config.gripper = {ready: true, min_mm: 16, max_mm: 64, opening_mm: 52.1};
+  await run('poll()');
+  assert.equal(element('gripperCard').hidden, false);
+  assert.equal(element('gripperActual').textContent, '52.1');
+  await run('moveGripper(16)');
+  assert.deepEqual(requests.at(-1), {url: '/api/gripper', body: {opening_mm: 16}});
+  await run('moveGripper(65)');
+  assert.equal(requests.length, 1);
+  state.config.banana = {ready: true, state: 'whole', force_n: 4, force_source: 'motor_estimate'};
+  await run('poll()');
+  assert.equal(element('gripperForcePanel').hidden, false);
+  assert.equal(element('gripperForceActual').textContent, '≈4.0');
+  element('gripperForceTarget').reportValidity = () => true;
+  element('gripperForceTarget').valueAsNumber = 7;
+  await run('setGripForce()');
+  assert.deepEqual(requests.at(-1), {url: '/api/grip_force', body: {force_n: 7}});
+  requests.length = 0;
 
   // One live camera suffices. Recording never sends a motion command.
   state.recording = {state: 'idle', ready: true, available_cameras: ['camera2']};

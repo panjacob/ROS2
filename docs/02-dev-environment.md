@@ -142,7 +142,7 @@ NanoBeeDriver). Detach with `usbipd detach --busid 2-3`.
 > terminals may toggle DTR and **reboot the board** (position and home reference are lost);
 > the bridge then disarms trajectory execution and re-reads the settings.
 
-### 2.4.1 USB camera (Microsoft LifeCam VX-6000)
+### 2.4.1 USB cameras
 
 The camera (`045e:00f4`, Sonix SN9C20x + OV9650) has no driver in Windows 11 nor in Microsoft's
 WSL kernel, so it is used from WSL with an out-of-tree `gspca_sn9c20x` module. This is automatic:
@@ -170,6 +170,36 @@ Manual: `tools/wsl_camera_driver.sh [--rebuild]`, `ros2 run arm_start attach_cam
 - Auto exposure drops to ~3 fps in a dim room, so exposure is fixed: `camera_exposure:=1000`
   (≈17 fps). Lower = faster but darker (300 ≈ 28 fps); `-1` = auto. Add light rather than exposure.
 - Check: `v4l2-ctl --list-devices`, `ros2 topic hz /camera/image_raw`.
+
+
+#### Custom USB camera list
+
+Configure one entry per camera in `src/arm_start/config/usb_cameras.yaml`.
+The order determines **Camera 1**, **Camera 2**, and the corresponding ROS topics
+`/camera_1/image_raw`, `/camera_2/image_raw`, and so on. Each entry requires a
+V4L2 `device` path. Prefer paths under `/dev/v4l/by-id/` when available.
+
+```yaml
+- device: /dev/video0
+  width: 640
+  height: 480
+  fps: 15
+- device: /dev/video2
+```
+
+```bash
+ros2 launch arm_start arm.launch.py use_hardware:=true usb_cameras_config:=/absolute/path/usb_cameras.yaml
+```
+
+The optional settings are `width`, `height`, `fps`, `fourcc` and `exposure`.
+The supplied configuration is for the LifeCam VX-6000 at 320 × 240 and selects
+its JPEG mode for WSL. If a camera needs to be attached through usbipd, set its
+`usb_id` (for example `"045e:00f4"`) or attach it manually before launch. WSL
+needs a kernel with support for the USB camera. Use `v4l2-ctl --list-devices`
+to check the paths visible to Linux.
+
+Use `[]` in the configuration for zero USB cameras, or launch with `camera:=false`.
+For simulated cameras use the Gazebo scene configuration. See [Gazebo cameras](09-gazebo.md#camera-in-the-web-panel).
 
 ### 2.4.2 Phone camera (Telescope)
 

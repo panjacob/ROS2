@@ -3,6 +3,10 @@ from setuptools import find_packages, setup
 
 setup(
     name='arm_gazebo', version='0.1.0', packages=find_packages(exclude=['test']),
+    package_data={'arm_gazebo': [
+        'models/banana/banana.obj', 'models/banana/banana_skin.png',
+        'models/banana/collision/*.obj',
+    ]},
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/arm_gazebo']),
         ('share/arm_gazebo', ['package.xml']),

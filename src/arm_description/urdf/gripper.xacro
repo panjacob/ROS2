@@ -1,0 +1,96 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="gripper_visual" params="part color">
+    <visual name="${part}">
+      <geometry><mesh filename="package://arm_description/meshes/gripper/${part}.stl"/></geometry>
+      <material name="gripper_${part}"><color rgba="${color}"/></material>
+    </visual>
+  </xacro:macro>
+
+  <xacro:macro name="gripper_collision_box" params="name xyz size">
+    <collision name="${name}">
+      <origin xyz="${xyz}"/>
+      <geometry><box size="${size}"/></geometry>
+    </collision>
+  </xacro:macro>
+
+  <xacro:macro name="gripper_jaw" params="side yaw flat_guides flat_pads">
+    <joint name="gripper_${side}_joint" type="prismatic">
+      <parent link="gripper_base"/>
+      <child link="gripper_${side}_jaw"/>
+      <origin rpy="0 0 ${yaw}"/>
+      <axis xyz="1 0 0"/>
+      <limit lower="0.008" upper="0.032" velocity="0.025" effort="15"/>
+      <dynamics damping="12.0"/>
+    </joint>
+    <link name="gripper_${side}_jaw">
+      <xacro:if value="${flat_guides}">
+        <xacro:gripper_visual part="flat_carriage" color="0.83 0.19 0.032 1"/>
+      </xacro:if>
+      <xacro:unless value="${flat_guides}">
+        <xacro:gripper_visual part="carriage" color="0.83 0.19 0.032 1"/>
+      </xacro:unless>
+      <xacro:gripper_visual part="finger" color="0.068 0.081 0.097 1"/>
+      <xacro:gripper_collision_box name="carriage" xyz="0.008 0 0.025" size="0.015 0.053 0.014"/>
+      <xacro:gripper_collision_box name="finger_root" xyz="0.011 0 0.045" size="0.012 0.019 0.026"/>
+      <xacro:gripper_collision_box name="finger_tip" xyz="0.007 0 0.072" size="0.008 0.019 0.028"/>
+      <xacro:if value="${flat_pads}">
+        <!-- The inner face lies at x=0 so the gap equals the sum of the jaw positions. -->
+        <xacro:property name="pad_center" value="0.00275 0 0.072"/>
+        <xacro:property name="pad_size" value="0.0055 0.034 0.024"/>
+        <visual name="flat_pad">
+          <origin xyz="${pad_center}"/>
+          <geometry><box size="${pad_size}"/></geometry>
+          <material name="gripper_pad"><color rgba="0.022 0.026 0.031 1"/></material>
+        </visual>
+        <xacro:gripper_collision_box name="pad_face" xyz="${pad_center}" size="${pad_size}"/>
+      </xacro:if>
+      <xacro:unless value="${flat_pads}">
+        <xacro:gripper_visual part="pad" color="0.022 0.026 0.031 1"/>
+        <!-- Recessed pad face and retaining lips for the banana. -->
+        <xacro:gripper_collision_box name="pad_upper_lip" xyz="0.001 0 0.0825" size="0.010 0.034 0.003"/>
+        <xacro:gripper_collision_box name="pad_lower_lip" xyz="0.003 0 0.0615" size="0.006 0.034 0.003"/>
+        <xacro:gripper_collision_box name="pad_face" xyz="0.0035 0 0.072" size="0.004 0.034 0.018"/>
+      </xacro:unless>
+      <inertial>
+        <origin xyz="0.009 0 0.045"/>
+        <mass value="0.035"/>
+        <inertia ixx="0.000012" ixy="0" ixz="0" iyy="0.000012" iyz="0" izz="0.000006"/>
+      </inertial>
+    </link>
+  </xacro:macro>
+
+  <xacro:macro name="parallel_gripper" params="flat_guides:=false flat_pads:=false">
+    <joint name="tool0_to_gripper" type="fixed">
+      <parent link="tool0"/>
+      <child link="gripper_base"/>
+    </joint>
+    <link name="gripper_base">
+      <xacro:gripper_visual part="base_shell" color="0.068 0.081 0.097 1"/>
+      <xacro:if value="${flat_guides}">
+        <xacro:gripper_visual part="flat_guides" color="0.52 0.57 0.62 1"/>
+      </xacro:if>
+      <xacro:unless value="${flat_guides}">
+        <xacro:gripper_visual part="base_steel" color="0.52 0.57 0.62 1"/>
+      </xacro:unless>
+      <xacro:gripper_visual part="base_covers" color="0.83 0.19 0.032 1"/>
+      <xacro:gripper_collision_box name="guide_front" xyz="0 -0.021 0.018" size="0.108 0.012 0.021"/>
+      <xacro:gripper_collision_box name="guide_back" xyz="0 0.021 0.018" size="0.108 0.012 0.021"/>
+      <xacro:gripper_collision_box name="housing_left" xyz="-0.053 0 0.020" size="0.010 0.059 0.021"/>
+      <xacro:gripper_collision_box name="housing_right" xyz="0.053 0 0.020" size="0.010 0.059 0.021"/>
+      <inertial>
+        <origin xyz="0 0 0.016"/>
+        <mass value="0.09"/>
+        <inertia ixx="0.000034" ixy="0" ixz="0" iyy="0.000108" iyz="0" izz="0.000127"/>
+      </inertial>
+    </link>
+    <xacro:gripper_jaw side="right" yaw="0" flat_guides="${flat_guides}" flat_pads="${flat_pads}"/>
+    <xacro:gripper_jaw side="left" yaw="${pi}" flat_guides="${flat_guides}" flat_pads="${flat_pads}"/>
+    <joint name="gripper_tcp_joint" type="fixed">
+      <parent link="gripper_base"/>
+      <child link="gripper_tcp"/>
+      <origin xyz="0 0 0.072"/>
+    </joint>
+    <link name="gripper_tcp"/>
+  </xacro:macro>
+</robot>

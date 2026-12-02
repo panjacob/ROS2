@@ -106,7 +106,7 @@ class JoyTeleop(Node):
         if stop_down:
             self._vel = [0.0] * len(self._joints)
             if not self._stop_was_down:
-                self.get_logger().warn('Stop button pressed')
+                self.get_logger().warning('Stop button pressed')
                 if self._stop_client.service_is_ready():
                     self._stop_client.call_async(Trigger.Request())
         self._stop_was_down = stop_down

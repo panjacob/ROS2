@@ -32,7 +32,8 @@ def api(tmp_path):
     requests = []
     node = SimpleNamespace(
         recorder=recorder, config=lambda: {'simulation': True}, robot_name='test_arm',
-        store=StateStore(), camera=CameraFrames(), camera2=CameraFrames(),
+        store=StateStore(), numbered_cameras=False,
+        cameras={'camera': CameraFrames(), 'camera2': CameraFrames()},
         gamepad_settings=SimpleNamespace(snapshot=lambda: {}),
         plan_snapshot=lambda: {'state': 'none'},
         jog=lambda body: (requests.append(body) or False, 'Controller is stopped'))
@@ -113,10 +114,11 @@ def test_camera_and_joint_fanout_preserves_live_state(tmp_path):
     recorder.close()
 
 
-def test_real_ros_subscriptions_capture_observations_and_jog(tmp_path):
+@pytest.mark.parametrize(('count', 'camera'), [(-1, 'camera'), (3, 'camera_3')])
+def test_real_ros_subscriptions_capture_observations_and_jog(tmp_path, count, camera):
     urdf = (Path(__file__).parents[2] / 'arm_description' / 'urdf' / 'arm_concept.urdf').read_text()
     parameters = {
-        'robot_description': urdf, 'simulation': True,
+        'robot_description': urdf, 'simulation': True, 'camera_count': count,
         'recordings_dir': str(tmp_path / 'Recordings'),
         'tcp_storage_path': str(tmp_path / 'tcps.json'),
         'gamepad_storage_path': str(tmp_path / 'gamepad.yaml')}
@@ -132,7 +134,7 @@ def test_real_ros_subscriptions_capture_observations_and_jog(tmp_path):
         executor = SingleThreadedExecutor()
         executor.add_node(node)
         executor.add_node(publisher)
-        cam_pub = publisher.create_publisher(CompressedImage, 'camera/image_raw/compressed', 10)
+        cam_pub = publisher.create_publisher(CompressedImage, f'{camera}/image_raw/compressed', 10)
         joints_pub = publisher.create_publisher(JointState, 'joint_states', 10)
         jog_pub = publisher.create_publisher(JointState, 'jog', 10)
         _, data = cv2.imencode('.jpg', np.zeros((64, 96, 3), dtype=np.uint8))
@@ -158,7 +160,8 @@ def test_real_ros_subscriptions_capture_observations_and_jog(tmp_path):
         assert any(action.get('topic') == 'jog' and action['velocities_rad_s'] == [0.1]
                    for action in actions)
         assert node.store.snapshot()['joints']['joint1']['position_rad'] == 0.25
-        assert node.camera.latest()[1] == image.data.tobytes()
+        assert status['cameras'] == [camera]
+        assert node.cameras[camera].latest()[1] == image.data.tobytes()
     finally:
         if executor is not None:
             executor.shutdown()

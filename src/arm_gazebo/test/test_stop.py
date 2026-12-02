@@ -37,6 +37,24 @@ def test_stop_without_controller_is_not_success():
     assert not response.success
 
 
+def test_stop_cancels_gripper_even_when_arm_controller_is_unavailable():
+    node = object.__new__(SceneManager)
+    node._cancel = SimpleNamespace(service_is_ready=lambda: False)
+    result = Future()
+    result.set_result(CancelGoal.Response())
+    calls = []
+    node._gripper_cancel = SimpleNamespace(
+        service_is_ready=lambda: True,
+        call_async=lambda request: (calls.append(request), result)[1])
+    node._wall_clock = object()
+    node.create_timer = lambda *_, **__: 'timer'
+    node.destroy_timer = lambda _: None
+    response = asyncio.run(node._stop(Trigger.Request(), Trigger.Response()))
+    assert len(calls) == 1
+    assert not response.success
+    assert 'Arm cancellation service unavailable' in response.message
+
+
 def test_stop_timeout_is_not_success():
     node = object.__new__(SceneManager)
     node._wall_clock = object()

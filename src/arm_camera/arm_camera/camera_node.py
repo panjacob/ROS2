@@ -140,14 +140,14 @@ class CameraNode(Node):
             controls = ['gain_automatic=0', f'exposure={self.exposure}', f'gain={self.gain}']
         tool = shutil.which('v4l2-ctl')
         if tool is None:
-            self.get_logger().warn('v4l2-ctl not found (apt install v4l-utils); '
+            self.get_logger().warning('v4l2-ctl not found (apt install v4l-utils); '
                                    'camera exposure left unchanged')
             return
         result = subprocess.run(
             [tool, '-d', self.device, '-c', ','.join(controls)],
             capture_output=True, text=True, timeout=5.0)
         if result.returncode != 0:
-            self.get_logger().warn(f'Setting {controls} failed: {result.stderr.strip()}')
+            self.get_logger().warning(f'Setting {controls} failed: {result.stderr.strip()}')
 
     def _setup(self):
         """Run setup_command (load driver / attach to WSL); True if it succeeded."""
@@ -166,7 +166,7 @@ class CameraNode(Node):
             if ok:
                 log.info(line)
             else:
-                log.warn(line)
+                log.warning(line)
         if ok:
             self._setup_retry = SETUP_RETRY_MIN
         else:
@@ -183,7 +183,7 @@ class CameraNode(Node):
                 if cap is None and self._setup():
                     cap = self._open()
                 if cap is None:
-                    log.warn(f'Camera {self.device} not available, retrying...',
+                    log.warning(f'Camera {self.device} not available, retrying...',
                              throttle_duration_sec=10.0)
                     time.sleep(2.0)
                     continue
@@ -192,7 +192,7 @@ class CameraNode(Node):
                 log.info(f'Camera {self.device} opened ({w}x{h})')
             ok, frame = cap.read()
             if not ok:
-                log.warn(f'Camera {self.device} stopped delivering frames, reopening')
+                log.warning(f'Camera {self.device} stopped delivering frames, reopening')
                 cap.release()
                 cap = None
                 time.sleep(1.0)

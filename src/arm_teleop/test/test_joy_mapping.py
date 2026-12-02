@@ -53,7 +53,7 @@ def test_stop_button_remains_zero_while_held():
     node = SimpleNamespace(
         _joints=['joint1', 'joint2', 'joint3'], _stop_button=1, _stop_was_down=False,
         _stop_client=SimpleNamespace(service_is_ready=lambda: False),
-        get_logger=lambda: SimpleNamespace(warn=warnings.append),
+        get_logger=lambda: SimpleNamespace(warning=warnings.append),
     )
     msg = SimpleNamespace(axes=[1.0, 0.0], buttons=[0, 1])
     JoyTeleop._handle_joy(node, msg, CFG)

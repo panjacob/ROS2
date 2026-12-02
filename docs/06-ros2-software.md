@@ -11,7 +11,7 @@
 | `arm_web` | ament_python | `web_viewer` node: web page (default http://localhost:8080) with live state, STOP/START and motors toggle, hold-to-jog, go-to, endstop homing and browser gamepad forwarding |
 | `arm_gazebo` | ament_python | Gazebo tabletop simulation, trajectory adapter, and matching MoveIt collision scene |
 | `arm_teleop` | ament_python | `joy_teleop` node: `/joy` → `/jog` velocities in simple simulation and on hardware |
-| `arm_camera` | ament_python | `camera_node`: USB camera (OpenCV/V4L2) → `/camera/image_raw` (bgr8) and `/camera/image_raw/compressed` (JPEG); started unless `camera:=false` (which also disables `camera2`). A second instance `camera2` reads the phone camera from a stream URL (`camera2_device`, default `http://{windows_host}:8081/stream.mjpg`) → `/camera2/image_raw[/compressed]` (`camera2_link`); started unless `camera2:=false` |
+| `arm_camera` | ament_python | `camera_node`: USB camera (OpenCV/V4L2) → `/camera/image_raw` (bgr8) and `/camera/image_raw/compressed` (JPEG); started unless `camera:=false` (which also disables `camera2`). A second instance `camera2` reads the phone camera from a stream URL (`camera2_device`, default `http://{windows_host}:8081/stream.mjpg`) → `/camera2/image_raw[/compressed]` (`camera2_link`); started unless `camera2:=false`; an explicit USB camera list uses numbered topics. |
 | `arm_moveit_config` | ament_cmake | SRDF arm group, self-collision exclusions and OMPL planning configuration |
 
 Planned:
@@ -199,20 +199,25 @@ http://localhost:8080 (from Windows too).
   Definitions and the selection persist in `~/.config/ros2_arm/tcps.json`; override
   the path with the `tcp_storage_path` launch argument. The built-in `tool0` is the
   zero-offset TCP and cannot be edited or deleted.
-- TCP targets: select **Active TCP**, enter all three **Target X/Y/Z [mm]** in the
-  displayed reference frame (default `world`), then **Preview TCP plan** → review RViz
-  → **Execute TCP plan**. **Use current TCP position** copies fresh coordinates;
-  polling preserves edited targets. Preview and execution require fresh joint/TF state.
-  The selected tool's saved offset is included in the goal. Orientation is free for
-  this 5-DOF arm; this is collision-planned motion, not a guaranteed straight TCP path.
+- TCP targets use the displayed reference frame (default `world`). Select **Active TCP**
+  and enter **Target X/Y/Z [mm]**. **Use current TCP position** copies XYZ from TF.
+  Use **Preview TCP plan**, review the path in RViz, then select **Execute TCP plan**.
+  The planner can choose the orientation.
   The saved TCP definition does not add a tool collision body to the robot model.
 - Cameras card: live MJPEG streams (`GET /camera.mjpg`, snapshot `GET /camera.jpg`) of
   `/camera/image_raw/compressed` (`camera_topic` parameter) and of the phone camera
   (`GET /camera2.mjpg`, `GET /camera2.jpg`, `camera2_topic`). See
-  [2.4.1](02-dev-environment.md#241-usb-camera-microsoft-lifecam-vx-6000) and
+  [2.4.1](02-dev-environment.md#241-usb-cameras) and
   [2.4.2](02-dev-environment.md#242-phone-camera-telescope) for camera setup in WSL.
   The phone status reports incoming frames, not phone connectivity: Telescope's virtual camera
   can provide placeholder frames even when the phone is disconnected.
+- **Move relative to TCP** translates along or rotates about the selected TCP's
+  local X, Y and Z axes. In Gazebo, hold a direction to jog and release it to stop.
+  MoveIt checks each short segment before it is sent. Speed defaults to 100 mm/s
+  or 40°/s and can be reduced from the panel. Other backends use a planned step
+  per click. Some directions are unavailable near joint limits or singularities,
+  or when the five-axis arm cannot rotate about the requested axis in its current pose.
+- In Gazebo or with an explicit USB camera list, cameras follow the configured input list and are labelled **Camera 1**, **Camera 2**, and so on. See [USB camera setup](02-dev-environment.md#241-usb-cameras) and [Gazebo camera setup](09-gazebo.md#camera-in-the-web-panel).
 - Gamepad: the browser reads it (Gamepad API, so Windows drivers work – WSL has no gamepad driver)
   and POSTs mapped axes to `/api/joy` → `/joy_mapped` → `joy_teleop` → `/jog`. Active when a pad is connected
   (a real pad with the standard layout is preferred over virtual ones like vJoy),
@@ -236,7 +241,7 @@ HTTP API (JSON body, `Content-Type: application/json` required): `/api/jog` `{"j
 `/api/board_config` `{"yaml": "..."}` (saves `board_config_path` and calls bridge `~/push_config`;
 the file is restored if the board rejects it; `GET /api/board_config` returns the file),
 `/api/joy` `{"axes": [...], "buttons": [...]}`; `GET /state` returns everything shown on the page;
-`GET /camera.mjpg` / `GET /camera.jpg` serve the USB camera, `GET /camera2.mjpg` / `GET /camera2.jpg` the phone camera.
+`GET /camera_N.mjpg` streams camera N and `GET /camera_N.jpg` returns its latest JPEG. Camera numbers start at 1.
 
 ### Recording demonstrations for VLA training
 
@@ -366,10 +371,12 @@ Execution on hardware goes through the bridge's trajectory action (see
 tested only offline, not on the physical arm. After STOP or a fault the bridge rejects
 goals (and all other motion) until **START**.
 
-TCP position planning uses `/api/plan_tcp` with a configured `tcp_name` and finite
-`x_mm`, `y_mm`, `z_mm` in `reference_frame` (default `world`). It constrains the
-selected TCP origin, including its offset from `tool0`, and leaves orientation
-free. Planning errors, unreachable targets and collisions are reported without a
+TCP planning uses `/api/plan_tcp` with a configured `tcp_name` and finite
+`x_mm`, `y_mm`, `z_mm` in `reference_frame` (default `world`). The planner accounts
+for the TCP's saved offset from `tool0`. Relative movement uses `/api/tcp/step`
+with `tcp_name`, `kind` (`translate` or `rotate`), `axis` (`x`, `y`, or `z`), and
+signed `step` in millimetres or degrees respectively.
+Planning errors, unreachable targets and collisions are reported without a
 direct-motion fallback. Joint and TCP previews share one stored, single-use plan
 and the same RViz preview and execution actions. Editing a TCP target or selected
 TCP definition, selecting/saving/deleting a TCP, and other motion invalidate the

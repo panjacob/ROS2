@@ -170,7 +170,7 @@ class NanoBeeBridge(Node):
                 raise ValueError(f'robot_description has no limits for {missing}')
             self._limits = {j: limits[j] for j in self._joints}
         else:
-            self.get_logger().warn(
+            self.get_logger().warning(
                 'robot_description not set: trajectory goals will be rejected (no joint limits)')
 
         # I/O state
@@ -300,7 +300,7 @@ class NanoBeeBridge(Node):
             f"soft limits {'on' if settings.soft_limits else 'off'}, "
             f"blend {'on' if settings.blend else 'off'}")
         if not settings.blend:
-            self.get_logger().warn(
+            self.get_logger().warning(
                 'motion.blend is off on the board: trajectories stop at every point')
         if hasattr(self, '_joint_settings_pub'):
             self._publish_joint_settings()
@@ -380,7 +380,7 @@ class NanoBeeBridge(Node):
                     self._reply = line
                     self._reply_cond.notify_all()
                 else:
-                    self.get_logger().warn(f'Unexpected line from board: {line}')
+                    self.get_logger().warning(f'Unexpected line from board: {line}')
                 return
         self._on_event(line.lstrip('#').strip())
 
@@ -392,7 +392,7 @@ class NanoBeeBridge(Node):
             self._report(f'{self._joint_label(joint)}: homing failed: {why.strip()}', error=True)
         elif text.startswith('warn'):
             self._underruns += 1
-            self.get_logger().warn(f'Board: {text}')
+            self.get_logger().warning(f'Board: {text}')
         elif text.startswith('err'):
             self.get_logger().error(f'Board: {text}')
         elif text.startswith('NanoBee ready'):
@@ -489,7 +489,7 @@ class NanoBeeBridge(Node):
         elif self._state == 'Home':
             reason = 'homing'
         if reason:
-            self.get_logger().warn(f'{what} ignored while {reason}', throttle_duration_sec=2.0)
+            self.get_logger().warning(f'{what} ignored while {reason}', throttle_duration_sec=2.0)
         return reason is not None
 
     def _start_steps(self):
@@ -502,7 +502,7 @@ class NanoBeeBridge(Node):
         for name, value in zip(names, positions_rad):
             j = self._index.get(name)
             if j is None:
-                self.get_logger().warn(f'Unknown joint "{name}" ignored', throttle_duration_sec=5.0)
+                self.get_logger().warning(f'Unknown joint "{name}" ignored', throttle_duration_sec=5.0)
                 continue
             target[j] = self._settings.to_steps(j, value)
 
@@ -512,7 +512,7 @@ class NanoBeeBridge(Node):
                 return
             target = self._start_steps()
             if target is None:
-                self.get_logger().warn('No position from the board yet, command dropped')
+                self.get_logger().warning('No position from the board yet, command dropped')
                 return
             start = list(target)
             self._apply(target, msg.name, msg.position)
@@ -522,7 +522,7 @@ class NanoBeeBridge(Node):
                         or len(set(msg.name)) != len(msg.name)
                         or any(name not in self._index for name in msg.name)
                         or any(not math.isfinite(v) or v <= 0 for v in msg.velocity)):
-                    self.get_logger().warn('joint_command requires one positive finite velocity per known joint')
+                    self.get_logger().warning('joint_command requires one positive finite velocity per known joint')
                     return
                 distances = [abs(end - begin) for begin, end in zip(start, target)]
                 dmax = max(distances)
@@ -545,11 +545,11 @@ class NanoBeeBridge(Node):
             if self._busy('joint_trajectory'):
                 return
             if self._streaming:
-                self.get_logger().warn('joint_trajectory ignored: previous one still streaming')
+                self.get_logger().warning('joint_trajectory ignored: previous one still streaming')
                 return
             start = self._start_steps()
             if start is None:
-                self.get_logger().warn('No position from the board yet, trajectory dropped')
+                self.get_logger().warning('No position from the board yet, trajectory dropped')
                 return
             segments, prev_t, previous = [], 0.0, start
             for point in msg.points:
@@ -605,7 +605,7 @@ class NanoBeeBridge(Node):
         for name, value in zip(msg.name, msg.velocity):
             j = self._index.get(name)
             if j is None:
-                self.get_logger().warn(f'Unknown joint "{name}" ignored', throttle_duration_sec=5.0)
+                self.get_logger().warning(f'Unknown joint "{name}" ignored', throttle_duration_sec=5.0)
                 continue
             if math.isfinite(value):
                 deg = math.degrees(value)
@@ -628,12 +628,12 @@ class NanoBeeBridge(Node):
                     # A stick/button held while jog is refused must be released (or paused)
                     # once jogging is allowed again; it never starts motion by itself.
                     self._jog_inhibit = True
-                    self.get_logger().warn(f'jog ignored while {refused}',
+                    self.get_logger().warning(f'jog ignored while {refused}',
                                            throttle_duration_sec=2.0)
                 return
             if self._jog_inhibit:
                 if any(vel) and gap < self._jog_timeout:
-                    self.get_logger().warn('jog ignored after STOP: release the jog first',
+                    self.get_logger().warning('jog ignored after STOP: release the jog first',
                                            throttle_duration_sec=2.0)
                     return
                 self._jog_inhibit = False
@@ -656,7 +656,7 @@ class NanoBeeBridge(Node):
                         self._send('S')
                 return
             if self._streaming or self._state not in ('Idle', 'Jog'):
-                self.get_logger().warn(f'Jog ignored in state {self._state}',
+                self.get_logger().warning(f'Jog ignored in state {self._state}',
                                        throttle_duration_sec=2.0)
                 return
             s = self._settings
@@ -667,7 +667,7 @@ class NanoBeeBridge(Node):
                 self._jogging = True
                 self._last_cmd_steps = None
             else:
-                self.get_logger().warn(f'Jog refused by the board: {reply}',
+                self.get_logger().warning(f'Jog refused by the board: {reply}',
                                        throttle_duration_sec=2.0)
 
     # ------------------------------------------------------------- homing
@@ -897,7 +897,7 @@ class NanoBeeBridge(Node):
     def _on_trajectory_goal(self, _goal_request):
         with self._arb_lock:
             if self._trajectory_active:
-                self.get_logger().warn('Trajectory goal rejected: another goal is active')
+                self.get_logger().warning('Trajectory goal rejected: another goal is active')
                 return GoalResponse.REJECT
             self._trajectory_active = True
         return GoalResponse.ACCEPT
